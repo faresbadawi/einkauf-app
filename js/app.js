@@ -208,49 +208,6 @@ function shopPhrase(raw) {
   const match = stores().find(s => [storeName(s), ...(names[s.std] || [])].some(v=>norm(v)===norm(m[2])));
   return match ? { text:m[1], sid:match.id } : { text:raw };
 }
-function spokenList(raw) {
-  const nums = {ein:1,eine:1,einen:1,zwei:2,drei:3,vier:4,fünf:5,one:1,two:2,three:3,four:4,five:5,'اثنين':2,'اتنين':2,'اثنان':2,'ثلاث':3,'ثلاثة':3,'أربع':4,'أربعة':4,'خمس':5,'خمسة':5};
-  const known = new Map();
-  for (const p of allProducts) for (const alias of p.n) if (alias && !known.has(alias)) known.set(alias,p);
-  const lookup = word => known.get(norm(word)) || known.get(norm(word).replace(/(^| )ال/g,'$1'));
-  function splitNames(name) {
-    // Split unpunctuated lists only if every word belongs to a known product.
-    const words=name.split(/\s+/), found=[];
-    for (let i=0;i<words.length;) {
-      let product;
-      for (let j=Math.min(words.length,i+5);j>i;j--) {
-        product=lookup(words.slice(i,j).join(' '));
-        if (product) { found.push(words.slice(i,j).join(' ')); i=j; break; }
-      }
-      if (!product) {
-        if (words.length>1 && nearFoods(words[i]).length===1) { found.push(words[i++]); continue; }
-        return [name];
-      }
-    }
-    return found;
-  }
-  const input=latin(raw).replace(/[\u064b-\u065f]/g,'').trim()
-    .replace(/^(?:ich brauche|wir brauchen|ich möchte|i need|we need|بدي|أريد|اريد|بدنا|عايز|أحتاج|احتاج|جيبلي|جيب لي|اشتري)\s+/iu,'')
-    .replace(/(\d)[,٫](?=\d)/g,'$1.')
-    .replace(/\s+و(?=[\u0621-\u064A]{2,})/gu,(m,i,str)=>{
-      const word=str.slice(i).trim().split(/[\s،,.]/)[0];
-      return lookup(word)||/^و(?:رق|احد|رد)/u.test(word)?m:', ';
-    });
-  const result=[];
-  for (let part of input.split(/[,،;؛\n!?؟]+|\.(?!\d)|\s+(?:und|and|و)\s+/giu)) {
-    part=part.trim().replace(/^(?:(?:und|and)\s+|و\s+)/iu,'');
-    if (/^و[ء-ي]/u.test(part) && !lookup(part) && !/^و(?:رق|احد|رد)/u.test(part)) part=part.slice(1);
-    if (!part || /^(?:danke|thank you|thanks|شكرا|شكرا للمشاهدة|شكرا على المشاهدة)$/iu.test(part)) continue;
-    part=part.replace(/^(\S+)\s+/u,(full,w)=>Object.hasOwn(nums,w.toLowerCase()) ? nums[w.toLowerCase()]+' ' : full)
-      .replace(/^(\d+)\s+(?:kilo(?:gramm|grams?)?|kilogramm)\s+/i,'$1 kg ')
-      .replace(/^كيلوين\s+/,'2 كغ ').replace(/^نص كيلو\s+|^نصف كيلو\s+/,'0.5 كغ ').replace(/^كيلو\s+/,'1 كغ ');
-    const {text,sid}=shopPhrase(part), p=parseLine(text);
-    const names=splitNames(p.name);
-    names.forEach((name,i)=>result.push({name,qty:i===0?fmtQty(p.num,p.unit):'',sid,product:lookup(name)}));
-  }
-  return result;
-}
-
 // Treat a close spelling as a suggestion only. Existing custom products can
 // themselves be dictation mistakes, so compare those to the base catalogue.
 function spellingDistance(a,b) {
@@ -290,11 +247,11 @@ function speechReview(session) {
   const rows=[];
   show(`<div class="liveTop">${head(t('liveTitle'))}
     <div class="liveBar"><div><canvas id="voiceWave" width="320" height="72"></canvas><small id="voiceStatus" role="status"></small></div>
-    <button id="liveStop" disabled><i></i>${t('stopVoice')}</button></div>
+    <button id="liveResume" hidden>${t('voiceContinue')}</button><button id="liveStop" disabled><i></i>${t('stopVoice')}</button></div>
     <small id="voiceError" role="alert"></small></div>
     <div class="liveBody"><p class="hint" id="liveHint">${t('liveHint')}</p>
-    <div id="reviewRows"></div>
-    <details class="heard" hidden><summary>${t('heard')}</summary><p dir="auto"></p></details></div>
+    <button id="voiceRetry" class="btn ghost" hidden>${t('voiceRetry')}</button><div id="reviewRows"></div>
+    <details class="heard" hidden><summary>${t('heard')}</summary><textarea id="heardText" dir="auto" class="field" rows="4"></textarea></details></div>
     <div class="reviewActions"><button id="reviewSave" class="btn" disabled></button>
     <button class="btn ghost" data-x="close">${t('cancel')}</button></div>`, 'voiceReview');
   const box=$('#reviewRows'), save=$('#reviewSave');
@@ -302,8 +259,9 @@ function speechReview(session) {
   function count() {
     const n=selected().length;
     save.textContent=t(n===rows.length?'addAllVoice':'addSomeVoice',{n});
+    save.hidden=!rows.length;
     save.disabled=!n || !session.stopped || session.pending>0;
-    $('#liveHint').textContent=rows.length?t('reviewHint'):session.stopped&&!session.pending?t('noVoiceItems'):t('liveHint');
+    $('#liveHint').textContent=rows.length?t('reviewHint'):session.stopped?'':t('liveHint');
   }
   function update(el,r) {
     const p=r.product;
@@ -318,15 +276,17 @@ function speechReview(session) {
       }).join('')+`<button data-keep>${t('keepWord')}</button>`:'';
     count();
   }
-  function append(text) {
-    const heard=$('.heard');
-    heard.hidden=false;
-    heard.querySelector('p').textContent+=[heard.querySelector('p').textContent?' · ':'',text].join('');
-    const body=$('.liveBody');
-    const follow=body.scrollTop+body.clientHeight>=body.scrollHeight-60 && !box.contains(document.activeElement);
-    const parts=spokenList(text).filter(x=>norm(x.name));
-    for (const r of parts) addRow(r);
-    if (follow) body.scrollTop=body.scrollHeight;
+  function append(items) {
+    for(const item of items) {
+      const name=String(item.name||'').trim();
+      if(!norm(name)) continue;
+      const product=exactFood(name) || (item.german && exactFood(item.german)) || undefined;
+      const market=String(item.market||'').trim();
+      const sid=market ? shopPhrase('x bei '+market).sid : '';
+      const qty=latin(String(item.quantity||'')).trim().replace(/(\d)(?=[a-zA-Zء-ي])/g,'$1 ');
+      addRow({name,product,sid,qty});
+    }
+    $('.liveBody').scrollTop=0;
   }
   function addRow(r) {
     rows.push(r);
@@ -365,6 +325,15 @@ function speechReview(session) {
   }
   sheet.onclick=e=>{
     if(e.target.closest('#liveStop')) return stopVoice();
+    if(e.target.closest('#liveResume')) return resumeVoice(session);
+    if(e.target.closest('#voiceRetry')) {
+      if(session.text) {
+        const text=$('#heardText').value.trim();
+        if(!text) return $('#heardText').focus();
+        session.text=text;
+      }
+      return analyseRecording(session);
+    }
     if(e.target.closest('[data-x="close"]')) return close();
     if(e.target===save && !save.disabled) {
       save.disabled=true;
@@ -745,139 +714,126 @@ function quickPicks() {
   return group('favs', [...fav], fav.size) + group('frequent', frequent, 5);
 }
 
-let voiceSession = null;
+let voiceSession=null;
 function voiceView() {
-  const s = voiceSession;
+  const s=voiceSession;
   if (!s || !$('#liveStop')) return;
-  const busy = s.pending > 0;
-  $('#liveStop').disabled = s.waiting;
-  $('#liveStop').hidden = s.stopped;
-  $('#voiceWave').hidden = s.stopped;
-  $('#voiceStatus').textContent = s.stopped
-    ? busy ? t('processing') : t('reviewTitle')
-    : s.waiting ? t('preparing') : s.browser ? t('listen') : 'Whisper · '+(busy?t('processing'):t('listen'));
-  $('#voiceError').textContent = s.error || '';
+  $('#liveStop').disabled=s.waiting;
+  $('#liveStop').hidden=s.stopped;
+  $('#voiceWave').hidden=s.stopped;
+  $('#voiceStatus').textContent=s.stopped ? (s.pending ? s.status : t('reviewTitle'))
+    : s.waiting ? t('preparing') : t(s.paused?'pausedVoice':'listen')+' · '+s.duration;
+  $('#voiceError').textContent=s.error || '';
+  $('#voiceRetry').hidden=!s.error || !!s.pending || (!s.files.length && !s.text);
+  $('#liveResume').hidden=!s.paused || s.stopped;
   s.review?.count();
 }
-function stopVoice(cancel = false) {
+function stopVoice(cancel=false) {
   const s=voiceSession;
   if (!s) return;
   if (cancel) {
     voiceSession=null;
     s.control.abort();
-    s.rec?.abort?.();
+    s.files.length=0;
   }
   if (s.stopped) return;
   s.stopped=true;
   s.waiting=true;
-  clearTimeout(s.timer);
+  s.paused=false;
+  clearInterval(s.clock);
   cancelAnimationFrame(s.frame);
-  if (!s.browser && s.rec?.state==='recording') {
-    if (cancel) s.rec.stop();
-    else finishSegment(s);
-  } else if (!cancel && s.browser && s.rec) {
-    s.pending++;
-    try { s.rec.stop(); } catch { s.pending--; }
-  }
+  if (s.rec && s.rec.state!=='inactive') s.rec.stop();
   s.stream?.getTracks().forEach(x=>x.stop());
   s.audio?.close().catch(()=>{});
-  if (!cancel) voiceView();
+  if (!cancel) analyseRecording(s);
 }
-function startSegment(s) {
-  // A new recorder produces an independently decodable file, including its header.
-  const rec=s.rec=new MediaRecorder(s.stream);
-  const parts=[];
-  s.started=performance.now();
-  s.lastSound=0;
-  s.voiced=0;
-  rec.ondataavailable=e=>{ if(e.data.size) parts.push(e.data); };
-  rec.onerror=()=>{
-    if (s.control.signal.aborted) return;
-    s.error=t('voiceFail');
-    stopVoice();
-  };
-  rec.onstop=()=>{
-    if (s.control.signal.aborted) return;
-    if (!rec.queued) {
-      if (!s.stopped) { s.error=t('voiceFail'); stopVoice(); }
-      return;
-    }
-    const blob=new Blob(parts,{type:rec.mimeType});
-    // Preserve speaking order even on a slow connection.
-    s.queue=s.queue.then(async()=>{
-      if(s.control.signal.aborted) return;
-      try {
-        if(!blob.size) throw Error();
-        const text=await transcribe(s,blob);
-        if (!s.control.signal.aborted) {
-          if (text?.trim()) s.review.append(text);
-          else if(!s.error) s.error=t('unclearPart');
-        }
-      } catch {
-        if (!s.control.signal.aborted) s.error=t('unclearPart');
-      } finally {
-        s.pending--;
-        if (!s.control.signal.aborted) voiceView();
+
+// Independent files stay below the worker upload limit. No network request
+// is made until the user explicitly stops, even when a file rolls over.
+function recordFile(s) {
+  const rec=s.rec=new MediaRecorder(s.stream,{audioBitsPerSecond:32000});
+  const chunks=[];
+  let bytes=0;
+  const file={};
+  file.ready=new Promise(resolve=>{
+    rec.ondataavailable=e=>{
+      if (s.control.signal.aborted || !e.data.size) return;
+      chunks.push(e.data);
+      bytes+=e.data.size;
+      if (bytes>=3200000 && rec.state==='recording' && !s.stopped) {
+        rec.stop();
+        try { recordFile(s); }
+        catch { s.error=t('voiceFail'); voiceView(); }
       }
-    });
+    };
+    rec.onstop=()=>{
+      resolve(new Blob(chunks,{type:rec.mimeType}));
+      if (s.rec===rec && !s.stopped) {
+        s.paused=true; s.error=t('interrupted'); voiceView();
+      }
+    };
+  });
+  rec.start(1000);
+  s.files.push(file);
+}
+async function transcribeFile(blob,signal) {
+  const request=async suffix=>{
+    const r=await fetch(WORKER+'dictate'+suffix,{method:'POST',headers:{'X-Household':code},body:blob,
+      signal:AbortSignal.any([signal,AbortSignal.timeout(90000)])});
+    if(!r.ok) throw Error(t(r.status===403?'voiceDenied':'whisperFail'));
+    return r.json();
   };
-  rec.start();
-}
-function finishSegment(s) {
-  const rec=s.rec;
-  if (rec?.state!=='recording') return;
-  if (s.voiced>=60) {
-    rec.queued=true;
-    s.pending++;
-    s.sent++;
-  }
-  rec.stop();
-  if (!s.stopped) {
-    try { startSegment(s); }
-    catch { s.error=t('voiceFail'); stopVoice(); }
-  }
-  voiceView();
-}
-function segmentSpeech(s,rms,now,dt) {
-  if (s.browser || s.stopped || s.rec?.state!=='recording') return;
-  if (rms>0.009) { s.lastSound=now; s.voiced+=dt; }
-  const elapsed=now-s.started, quiet=now-s.lastSound;
-  // Bound requests per recording. Reserve one final segment for Stop.
-  if (s.sent>=6 || s.voiced<100 || s.pending>=2) return;
-  if ((elapsed>1450 && quiet>460) || (elapsed>3600 && quiet>145) || elapsed>6500) finishSegment(s);
-}
-async function transcribe(s,blob) {
-  const signal=s.control.signal;
-  const request = suffix=>fetch(WORKER+'dictate'+suffix,{method:'POST',headers:{'X-Household':code},
-    body:blob,signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])});
-  const r=await request('');
-  if (!r.ok) {
-    s.error=t(r.status===403?'voiceDenied':'whisperFail');
-    return null;
-  }
-  const first=await r.json();
-  if (!first.text || signal.aborted) return '';
-  const score = text=>{
-    const parsed=spokenList(text);
-    const hits=parsed.filter(p=>p.product || nearFoods(p.name).length===1).length;
-    return {hits,ratio:hits/Math.max(1,parsed.length)};
-  };
-  const initial=score(first.text);
-  if (initial.ratio<1 && s.retries<2 && !signal.aborted) {
-    s.retries++;
-    const detected={German:'de',Arabic:'ar',English:'en'}[first.language];
-    const lang=initial.ratio>=0.5 ? detected || getLang()
-      : detected==='ar' || detected==='en' ? 'ar' : getLang();
+  const first=await request('');
+  // German and Arabic are the supported dictation languages. If Whisper
+  // guesses another language, retry once with the relevant language hint.
+  const language=(first.language || '').toLowerCase();
+  if (first.text && language && !['de','ar','arabic','german'].includes(language)) {
+    const hint=getLang()==='ar' || language==='english' ? 'ar':'de';
     try {
-      const retry=await request('?lang='+lang);
-      const alt=retry.ok && (await retry.json()).text;
-      if (alt) {
-        const next=score(alt);
-        if (next.hits>initial.hits && next.ratio>=initial.ratio) return alt;
-      }
-    } catch { /* The first transcript remains usable. */ }
+      const retry=await request('?lang='+hint);
+      if (retry.text?.trim()) return retry.text;
+    } catch { /* Keep the original transcript if retry fails. */ }
   }
-  return first.text;
+  return first.text || '';
+}
+async function analyseRecording(s) {
+  if(s.pending || s.control.signal.aborted) return;
+  const signal=s.control.signal;
+  s.pending=1; s.error=''; s.status=t('processing'); voiceView();
+  try {
+    if(!s.text) {
+      for (const file of s.files) {
+        const blob=await file.ready;
+        if(signal.aborted) return;
+        if(file.text===undefined) file.text=blob.size ? await transcribeFile(blob,signal) : '';
+      }
+      s.text=s.files.map(f=>f.text).filter(Boolean).join(' ').trim();
+      if(!s.text) throw Error(t('voiceFail'));
+      s.files.length=0;
+      $('#heardText').value=s.text;
+      $('.heard').hidden=false;
+    }
+    s.status=t('sortingVoice');
+    $('#heardText').disabled=true;
+    voiceView();
+    const response=await fetch(WORKER+'shopping-text',{method:'POST',
+      headers:{'Content-Type':'application/json','X-Household':code},body:JSON.stringify({text:s.text}),
+      signal:AbortSignal.any([signal,AbortSignal.timeout(90000)])});
+    if(!response.ok) throw Error();
+    const data=await response.json();
+    if(signal.aborted) return;
+    if(!data.items?.length) throw Error(t('noVoiceItems'));
+    s.review.append(data.items);
+    $('#heardText').readOnly=true;
+    $('.heard').open=false;
+  } catch (error) {
+    if (signal.aborted) return;
+    s.error=[t('voiceFail'),t('voiceDenied'),t('whisperFail'),t('noVoiceItems')].includes(error.message)?error.message:t('voiceRetryHint');
+    if(s.text) $('.heard').open=true;
+  } finally {
+    s.pending=0;
+    if (!signal.aborted) { $('#heardText').disabled=false; voiceView(); }
+  }
 }
 // Display recent speech energy over time, not individual samples or frequency bins.
 function wave(s, now = performance.now()) {
@@ -890,7 +846,7 @@ function wave(s, now = performance.now()) {
   const rms = Math.sqrt(sum/s.samples.length);
   const dt = Math.min(80,now-(s.lastFrame ?? now));
   s.lastFrame = now;
-  segmentSpeech(s,rms,now,dt);
+
   const level = Math.max(0,rms-0.009);
   const target = level / (level+0.115);
   s.envelope += (target-s.envelope)*(1-Math.exp(-dt/(target>s.envelope?48:165)));
@@ -924,15 +880,12 @@ function wave(s, now = performance.now()) {
 }
 async function dictate() {
   if (voiceSession) return;
-  const cloud=!!WORKER;
-  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if (cloud ? !window.MediaRecorder : !Recognition) return toast(t('voiceFail'));
-  if (cloud && !localStorage.getItem('ut:liveConsent')) {
+  if (!WORKER || !window.MediaRecorder || !navigator.mediaDevices?.getUserMedia) return toast(t('voiceFail'));
+  if (!localStorage.getItem('ut:finalVoiceConsent')) {
     if (!confirm(t('autoVoice'))) return;
-    localStorage.setItem('ut:liveConsent','1');
+    localStorage.setItem('ut:finalVoiceConsent','1');
   }
-  const s={waiting:true,stopped:false,browser:!cloud,pending:0,sent:0,retries:0,
-    queue:Promise.resolve(),control:new AbortController()};
+  const s={waiting:true,stopped:false,pending:0,files:[],duration:'0:00',control:new AbortController()};
   s.review=speechReview(s);
   voiceSession=s;
   sheetCleanup=()=>{ if (voiceSession===s) stopVoice(true); };
@@ -942,7 +895,7 @@ async function dictate() {
     s.stream=await navigator.mediaDevices.getUserMedia({audio:true});
     if (signal.aborted || document.hidden || !dlg.open) {
       s.stream.getTracks().forEach(x=>x.stop());
-      if (!signal.aborted) stopVoice();
+      if (!signal.aborted) close();
       return;
     }
     s.audio=new AudioContext();
@@ -953,38 +906,40 @@ async function dictate() {
     s.envelope=0;
     s.audio.createMediaStreamSource(s.stream).connect(s.analyser);
     s.audio.resume().catch(()=>{});
+    recordFile(s);
     s.waiting=false;
-    if (cloud) startSegment(s);
-    else {
-      const rec=s.rec=new Recognition();
-      rec.lang={de:'de-DE',ar:'ar-SA',en:'en-GB'}[getLang()];
-      rec.continuous=true; rec.interimResults=true;
-      rec.onresult=e=>{
-        if (signal.aborted) return;
-        for (let i=e.resultIndex;i<e.results.length;i++) {
-          if (e.results[i].isFinal) s.review.append(e.results[i][0].transcript);
-        }
-      };
-      rec.onerror=()=>{ if(!signal.aborted) s.error=t('voiceFail'); };
-      rec.onend=()=>{
-        if(signal.aborted) return;
-        s.rec=null;
-        if(!s.stopped) stopVoice();
-        s.pending=0;
-        voiceView();
-      };
-      rec.start();
-    }
+    let seconds=0;
+    s.clock=setInterval(()=>{
+      if(!s.paused) seconds++;
+      s.duration=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+      voiceView();
+    },1000);
     voiceView();
     wave(s);
-    s.timer=setTimeout(()=>{if(voiceSession===s)stopVoice();},30000);
   } catch {
-    if (!signal.aborted) { s.error=t('voiceFail'); s.rec=null; stopVoice(); }
+    if (!signal.aborted) { stopVoice(true); close(); toast(t('voiceFail')); }
   }
+}
+function resumeVoice(s) {
+  if(!s.paused || s.stopped) return;
+  if(s.rec.state!=='paused' || !s.stream.active) {
+    s.error=t('interrupted'); return voiceView();
+  }
+  s.rec.resume();
+  s.stream.getAudioTracks().forEach(track=>track.enabled=true);
+  s.paused=false;
+  s.audio.resume().catch(()=>{});
+  voiceView();
 }
 addEventListener('pagehide',()=>stopVoice(true));
 document.addEventListener('visibilitychange',()=>{
-  if (document.hidden && voiceSession && !voiceSession.waiting) stopVoice();
+  const s=voiceSession;
+  if(document.hidden && s && !s.waiting && s.rec?.state==='recording') {
+    s.rec.pause();
+    s.stream.getAudioTracks().forEach(track=>track.enabled=false);
+    s.paused=true;
+    voiceView();
+  }
 });
 function vList() {
   const open = S.items.filter(i => !i.done), done = S.items.filter(i => i.done).sort((a, b) => (b.u || 0) - (a.u || 0));
@@ -1119,7 +1074,7 @@ function vMore() {
     <button id="fxBtn">${ico('bell')}<span>${t('snd')}<small>${sndSummary()}</small></span>${ico('fwd')}</button>
     <button id="backupBtn">${ico('book')}<span>${t('backup')}</span>${ico('fwd')}</button>
     <button id="histBtn">${ico('clock')}<span>${t('history')}<small>${trips().length ? `${trips().length} × 🧾` : t('noHistory')}</small></span>${ico('fwd')}</button>
-  </div></section><p class="hint center">Unser Tisch · v27</p>`;
+  </div></section><p class="hint center">Unser Tisch · v28</p>`;
 }
 
 /* ---------- Render ---------- */

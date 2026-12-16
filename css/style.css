@@ -641,3 +641,7 @@ html[lang] .listTop h1{font-size:clamp(1rem,6.1vw,1.95rem)}
 .liveBody .heard{margin-top:8px}
 @keyframes voiceArrival{from{opacity:.2;transform:translateY(7px)}}
 @media(prefers-reduced-motion:reduce){.liveBody .reviewItem{animation:none}}
+.voiceReview [hidden]{display:none!important}
+.voiceReview:not(:has(.reviewItem)) .sheet{height:auto;max-height:90dvh}
+.voiceReview #liveResume{color:var(--acc);font-weight:650;min-height:44px}
+.voiceReview #heardText{margin-top:8px;font-size:16px}
