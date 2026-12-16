@@ -78,15 +78,23 @@ export default {
           }
           if (!size) return json({error:'Empty'},400,cors);
           const form = new FormData();
-          form.set('model','whisper-large-v3-turbo');
+          form.set('model','whisper-large-v3');
+          form.set('temperature','0');
+          const retryLang = url.searchParams.get('lang');
+          const prompts = {ar:'قائمة المشتريات من السوبرماركت باللغة العربية.',de:'Einkaufsliste für den Supermarkt.',en:'Grocery shopping list.'};
+          if (Object.hasOwn(prompts,retryLang)) {
+            form.set('language',retryLang);
+            form.set('prompt',prompts[retryLang]);
+          }
           form.set('response_format','verbose_json');
           form.set('file',new Blob(chunks,{type}),'voice.'+ext);
           const result = await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{
             method:'POST',headers:{Authorization:'Bearer '+env.GROQ_API_KEY},body:form
           });
           if (!result.ok) return json({error:'Transcription failed'},502,cors);
-          const {text,language} = await result.json();
-          return json({text,language},200,cors);
+          const {text,language,segments} = await result.json();
+          const silent = segments?.length && segments.every(seg=>seg.no_speech_prob>0.8 && seg.avg_logprob < -0.5);
+          return json({text:silent?'':text,language,model:'whisper-large-v3'},200,cors);
         }
         const body = await req.json().catch(() => ({}));
         if (!key) return json({ error: 'KI nicht eingerichtet (GEMINI_API_KEY fehlt)' }, 501, cors);

@@ -209,12 +209,72 @@ function shopPhrase(raw) {
   return match ? { text:m[1], sid:match.id } : { text:raw };
 }
 function spokenList(raw) {
-  const nums = {ein:1,eine:1,einen:1,zwei:2,drei:3,vier:4,fünf:5,one:1,two:2,three:3,four:4,five:5,'اثنين':2,'ثلاث':3,'أربع':4,'خمس':5};
-  return raw.trim().replace(/^(ich brauche|wir brauchen|ich möchte|i need|we need|بدي|أريد|بدنا)\s+/iu,'')
-    .replace(/[.،,。]+$/u,'').split(/[,،;\n]+|\s+(?:und|and|و)\s+|\s+و(?=[\u0621-\u064A]{2,})/giu)
-    .map(x=>x.trim().replace(/^(\S+)\s+/u,(full,w)=>Object.hasOwn(nums,w.toLowerCase()) ? nums[w.toLowerCase()]+' ' : full)
-      .replace(/^(\d+)\s+(?:kilo(?:gramm|grams?)?|kilogramm)\s+/i,'$1 kg ').replace(/^كيلو\s+/,'1 كغ '))
-    .filter(Boolean).join(', ');
+  const nums = {ein:1,eine:1,einen:1,zwei:2,drei:3,vier:4,fünf:5,one:1,two:2,three:3,four:4,five:5,'اثنين':2,'اتنين':2,'اثنان':2,'ثلاث':3,'ثلاثة':3,'أربع':4,'أربعة':4,'خمس':5,'خمسة':5};
+  const known = new Map();
+  for (const p of allProducts) for (const alias of p.n) if (alias && !known.has(alias)) known.set(alias,p);
+  const lookup = word => known.get(norm(word)) || known.get(norm(word).replace(/(^| )ال/g,'$1'));
+  function splitNames(name) {
+    // Split unpunctuated lists only if every word belongs to a known product.
+    const words=name.split(/\s+/), found=[];
+    for (let i=0;i<words.length;) {
+      let product;
+      for (let j=Math.min(words.length,i+5);j>i;j--) {
+        product=lookup(words.slice(i,j).join(' '));
+        if (product) { found.push(pName(product)); i=j; break; }
+      }
+      if (!product) return [name];
+    }
+    return found;
+  }
+  const input=latin(raw).replace(/[\u064b-\u065f]/g,'').trim()
+    .replace(/^(?:ich brauche|wir brauchen|ich möchte|i need|we need|بدي|أريد|اريد|بدنا|عايز|أحتاج|احتاج|جيبلي|جيب لي|اشتري)\s+/iu,'')
+    .replace(/(\d)[,٫](?=\d)/g,'$1.')
+    .replace(/\s+و(?=[\u0621-\u064A]{2,})/gu,(m,i,str)=>{
+      const word=str.slice(i).trim().split(/[\s،,.]/)[0];
+      return lookup(word)||/^و(?:رق|احد|رد)/u.test(word)?m:', ';
+    });
+  const result=[];
+  for (let part of input.split(/[,،;؛\n!?؟]+|\.(?!\d)|\s+(?:und|and|و)\s+/giu)) {
+    part=part.trim().replace(/^(?:(?:und|and)\s+|و\s+)/iu,'');
+    if (/^و[ء-ي]/u.test(part) && !lookup(part) && !/^و(?:رق|احد|رد)/u.test(part)) part=part.slice(1);
+    if (!part || /^(?:danke|thank you|thanks|شكرا|شكرا للمشاهدة|شكرا على المشاهدة)$/iu.test(part)) continue;
+    part=part.replace(/^(\S+)\s+/u,(full,w)=>Object.hasOwn(nums,w.toLowerCase()) ? nums[w.toLowerCase()]+' ' : full)
+      .replace(/^(\d+)\s+(?:kilo(?:gramm|grams?)?|kilogramm)\s+/i,'$1 kg ')
+      .replace(/^كيلوين\s+/,'2 كغ ').replace(/^نص كيلو\s+|^نصف كيلو\s+/,'0.5 كغ ').replace(/^كيلو\s+/,'1 كغ ');
+    const {text,sid}=shopPhrase(part), p=parseLine(text);
+    const names=splitNames(p.name);
+    names.forEach((name,i)=>result.push({name,qty:i===0?fmtQty(p.num,p.unit):'',sid,product:lookup(name)}));
+  }
+  return result;
+}
+
+function insertSpeech(text) {
+  const before = new Map(S.items.map(i=>[i.id,i]));
+  const parts=spokenList(text);
+  if (!parts.length) return toast(t('voiceFail'));
+  if (!parts.some(p=>p.product) || parts.filter(p=>!p.product).length > parts.length/2) {
+    const input=$('#addInput');
+    input.value=[input.value.trim(),text.trim()].filter(Boolean).join(', ');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    toast(t('checkSpeech'));
+    return;
+  }
+  for (const {name,qty,sid,product} of parts) {
+    if (!norm(name)) continue;
+    addEntry(product?.id || 'c:'+norm(name),name,qty,sid);
+  }
+  const changed=S.items.filter(i=>before.get(i.id)!==i);
+  if (!changed.length) return toast(t('onList'));
+  S.storeF='';
+  toast(t('added',{n:changed.length}),{label:t('undo'),fn:()=>{
+    for (const item of changed) {
+      // Do not undo subsequent household edits.
+      const current=S.items.find(i=>i.id===item.id);
+      if (!current || current.u!==item.u) continue;
+      if (before.has(item.id)) store.put('items',before.get(item.id));
+      else store.remove('items',item.id);
+    }
+  }});
 }
 
 const pantryText = () => S.meta.find(x=>x.id==='pantry')?.text || '';
@@ -566,7 +626,6 @@ function quickPicks() {
 }
 
 let voiceSession = null;
-const voiceDraft = () => $('#addInput')?.value || '';
 function voiceView() {
   const box = $('#addForm'), input = $('#addInput');
   if (!box || !input) return;
@@ -596,28 +655,54 @@ function stopVoice(cancel = false) {
   s.audio?.close().catch(()=>{});
   s.audio = null;
   s.waiting = true;
-  s.status = t('processing');
+  s.status = s.browser ? t('processing') : 'Whisper · '+t('processing');
   voiceView();
 }
-function wave(s) {
+// Display recent speech energy over time, not individual samples or frequency bins.
+function wave(s, now = performance.now()) {
   const canvas = $('#voiceWave');
   if (!canvas || voiceSession!==s || s.waiting) return;
   const ctx=canvas.getContext('2d');
-  ctx.clearRect(0,0,canvas.width,canvas.height);
-  ctx.strokeStyle=getComputedStyle(canvas).color;
-  ctx.lineWidth=5; ctx.lineCap='round';
-  s.analyser.getByteTimeDomainData(s.samples);
-  for (let i=0;i<32;i++) {
-    let peak=0;
-    for (let k=0;k<16;k++) peak=Math.max(peak,Math.abs(s.samples[16*i+k]-128));
-    const h=Math.min(32,2+peak*1.6);
-    ctx.beginPath(); ctx.moveTo(5+i*10,36-h); ctx.lineTo(5+i*10,36+h); ctx.stroke();
+  s.analyser.getFloatTimeDomainData(s.samples);
+  let sum = 0;
+  for (const x of s.samples) sum += x*x;
+  const rms = Math.sqrt(sum/s.samples.length);
+  const dt = Math.min(80,now-(s.lastFrame ?? now));
+  s.lastFrame = now;
+  const level = Math.max(0,rms-0.009);
+  const target = level / (level+0.115);
+  s.envelope += (target-s.envelope)*(1-Math.exp(-dt/(target>s.envelope?48:165)));
+  if (!s.lastBar) s.lastBar=now;
+  const interval=38;
+  while (now-s.lastBar >= interval) {
+    s.history.copyWithin(0,1);
+    s.history[s.history.length-1]=s.envelope;
+    s.lastBar+=interval;
   }
-  s.frame=requestAnimationFrame(()=>wave(s));
+  const phase=(now-s.lastBar)/interval;
+  const w=canvas.clientWidth, h=canvas.clientHeight, scale=Math.min(devicePixelRatio,3);
+  if (canvas.width!==Math.round(w*scale) || canvas.height!==Math.round(h*scale)) {
+    canvas.width=Math.round(w*scale); canvas.height=Math.round(h*scale);
+  }
+  ctx.setTransform(scale,0,0,scale,0,0);
+  ctx.clearRect(0,0,w,h);
+  ctx.strokeStyle=getComputedStyle(canvas).color;
+  ctx.lineWidth=2.6; ctx.lineCap='round';
+  const count=Math.min(s.history.length-2,Math.floor(w/5));
+  const gap=w/(count+1);
+  for (let i=0;i<count;i++) {
+    const k=s.history.length-count+i-1;
+    const amplitude=s.history[k]*(1-phase)+s.history[k+1]*phase;
+    const edge=Math.min(1,(i+1)/6,(count-i)/4);
+    const radius=0.15+amplitude*edge*h*0.39;
+    ctx.globalAlpha=(0.32+0.68*amplitude)*edge;
+    ctx.beginPath(); ctx.moveTo((i+1)*gap,h/2-radius); ctx.lineTo((i+1)*gap,h/2+radius); ctx.stroke();
+  }
+  s.frame=requestAnimationFrame(time=>wave(s,time));
 }
 async function dictate() {
   if (voiceSession) return stopVoice();
-  const s = voiceSession = {prefix:voiceDraft(), waiting:true, control:new AbortController(),status:t('preparing')};
+  const s = voiceSession = { waiting:true, control:new AbortController(),status:t('preparing')};
   const signal=s.control.signal;
   voiceView();
   function finish(text) {
@@ -625,30 +710,27 @@ async function dictate() {
     stopVoice(true);
     const input=$('#addInput');
     if (!input || !text?.trim()) return toast(t('voiceFail'));
-    input.value=[s.prefix.trim(),spokenList(text)].filter(Boolean).join(', ');
-    input.dispatchEvent(new Event('input',{bubbles:true}));
-    input.focus();
+    insertSpeech(text);
   }
   try {
-    const cloud = WORKER && window.MediaRecorder && await fetch(WORKER+'health',{
-      headers:{'X-Household':code},cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(3500)])
-    }).then(r=>r.json()).then(d=>d.voice).catch(()=>false);
-    if(signal.aborted) return;
+    const cloud = !!WORKER;
     s.browser=!cloud;
     const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-    if(!cloud && !Recognition) return finish();
+    if (cloud ? !window.MediaRecorder : !Recognition) return finish();
     if (cloud && !localStorage.getItem('ut:voiceConsent') && !confirm(t('autoVoice'))) return stopVoice(true);
     if (cloud) localStorage.setItem('ut:voiceConsent','1');
     s.stream=await navigator.mediaDevices.getUserMedia({audio:true});
     if (signal.aborted || document.hidden) { if (!signal.aborted) stopVoice(true); s.stream.getTracks().forEach(x=>x.stop()); return; }
     s.audio=new AudioContext();
     s.analyser=s.audio.createAnalyser();
-    s.analyser.fftSize=512;
-    s.samples=new Uint8Array(512);
+    s.analyser.fftSize=1024;
+    s.samples=new Float32Array(1024);
+    s.history=new Float32Array(100);
+    s.envelope=0;
     s.audio.createMediaStreamSource(s.stream).connect(s.analyser);
     s.audio.resume().catch(()=>{});
     s.waiting=false;
-    s.status=cloud?'Auto · DE / AR / EN':t('listen')+' '+getLang().toUpperCase();
+    s.status=cloud?'Whisper · Auto':t('listen')+' '+getLang().toUpperCase();
     if (cloud) {
       const parts=[], rec=s.rec=new MediaRecorder(s.stream);
       rec.ondataavailable=e=>parts.push(e.data);
@@ -656,9 +738,39 @@ async function dictate() {
       rec.onstop=async()=>{
         if(signal.aborted) return;
         try {
-          const r=await fetch(WORKER+'dictate',{method:'POST',headers:{'X-Household':code},
-            body:new Blob(parts,{type:rec.mimeType}),signal:AbortSignal.any([signal,AbortSignal.timeout(20000)])});
-          finish(r.ok?(await r.json()).text:'');
+          const blob = new Blob(parts,{type:rec.mimeType});
+          const request = suffix=>fetch(WORKER+'dictate'+suffix,{method:'POST',headers:{'X-Household':code},
+            body:blob,signal:AbortSignal.any([signal,AbortSignal.timeout(20000)])});
+          const r=await request('');
+          if (!r.ok) {
+            if (voiceSession!==s) return;
+            stopVoice(true);
+            return toast(t(r.status===403?'voiceDenied':'whisperFail'));
+          }
+          const first=await r.json();
+          if (!first.text || signal.aborted) return finish();
+          const score = text=>{
+            const parsed=spokenList(text);
+            const hits=parsed.filter(p=>p.product).length;
+            return {hits,ratio:hits/Math.max(1,parsed.length)};
+          };
+          const initial=score(first.text);
+          let best=first.text;
+          if (initial.ratio<1 && !signal.aborted) {
+            // One bounded retry only, using the same recording and no household catalogue.
+            const detected={German:'de',Arabic:'ar',English:'en'}[first.language];
+            const lang=initial.ratio>=0.5 ? detected || getLang()
+              : detected==='ar' || detected==='en' ? 'ar' : getLang();
+            try {
+              const retry=await request('?lang='+lang);
+              const alt=retry.ok && (await retry.json()).text;
+              if (alt) {
+                const next=score(alt);
+                if (next.hits>initial.hits && next.ratio>=initial.ratio) best=alt;
+              }
+            } catch { /* Keep the first transcript if the second pass is unavailable. */ }
+          }
+          finish(best);
         } catch { finish(); }
       };
       rec.start();
@@ -819,7 +931,7 @@ function vMore() {
     <button id="fxBtn">${ico('bell')}<span>${t('snd')}<small>${sndSummary()}</small></span>${ico('fwd')}</button>
     <button id="backupBtn">${ico('book')}<span>${t('backup')}</span>${ico('fwd')}</button>
     <button id="histBtn">${ico('clock')}<span>${t('history')}<small>${trips().length ? `${trips().length} × 🧾` : t('noHistory')}</small></span>${ico('fwd')}</button>
-  </div></section><p class="hint center">Unser Tisch · v24</p>`;
+  </div></section><p class="hint center">Unser Tisch · v25</p>`;
 }
 
 /* ---------- Render ---------- */

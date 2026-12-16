@@ -1,6 +1,8 @@
 // Alle Texte der App auf Deutsch, Arabisch und Englisch.
 const S = {
   de: {
+    checkSpeech: "Bitte Diktat prüfen und mit + hinzufügen.",
+    whisperFail: "Whisper ist gerade nicht verfügbar. Bitte erneut versuchen.",
     pantry: "Was ist zu Hause?",
     pantryHelp: "Zutaten mit Kommas trennen. Speichern teilt sie mit dem Haushalt und berücksichtigt sie im Wochenplan. Mengen bitte prüfen.",
     pantryExample: "Tomaten, Zwiebeln, Reis",
@@ -104,6 +106,8 @@ const S = {
     langSub: 'Sprache der App', rc_starter: 'Vorspeisen', c_starter: 'Vorspeise', palette: 'Mehr Farben & Symbole'
   },
   ar: {
+    checkSpeech: "راجع النص واضغط + للإضافة.",
+    whisperFail: "خدمة Whisper غير متاحة حالياً. حاول مرة أخرى.",
     pantry: "ماذا لدينا؟",
     pantryHelp: "افصل المكونات بفواصل. الحفظ يشاركها مع الأسرة ويستخدمها في الخطة الأسبوعية. تحقق من الكميات.",
     pantryExample: "طماطم، بصل، أرز",
@@ -198,6 +202,8 @@ const S = {
     langSub: 'لغة التطبيق', rc_starter: 'مقبلات', c_starter: 'مقبلات', palette: 'ألوان ورموز أكثر'
   },
   en: {
+    checkSpeech: "Check the text and tap + to add.",
+    whisperFail: "Whisper is unavailable. Please try again.",
     pantry: "What’s at home?",
     pantryHelp: "Separate ingredients with commas. Save to share them with your household and use them for planning. Check quantities.",
     pantryExample: "Tomatoes, onions, rice",
