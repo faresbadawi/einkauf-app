@@ -1,6 +1,13 @@
 // Alle Texte der App auf Deutsch, Arabisch und Englisch.
 const S = {
   de: {
+    addSomeVoice: "Auswahl hinzufügen ({n})",
+    addAllVoice: "Alle hinzufügen ({n})",
+    didYouMean: "Meintest du",
+    foodName: "Artikel",
+    heard: "Erkannter Text",
+    reviewHint: "Namen und Mengen kannst du direkt ändern.",
+    reviewTitle: "Einkauf prüfen",
     checkSpeech: "Bitte Diktat prüfen und mit + hinzufügen.",
     whisperFail: "Whisper ist gerade nicht verfügbar. Bitte erneut versuchen.",
     pantry: "Was ist zu Hause?",
@@ -106,6 +113,13 @@ const S = {
     langSub: 'Sprache der App', rc_starter: 'Vorspeisen', c_starter: 'Vorspeise', palette: 'Mehr Farben & Symbole'
   },
   ar: {
+    addSomeVoice: "إضافة المحدد ({n})",
+    addAllVoice: "إضافة الكل ({n})",
+    didYouMean: "هل تقصد",
+    foodName: "الصنف",
+    heard: "النص المسموع",
+    reviewHint: "يمكنك تعديل الأسماء والكميات مباشرةً.",
+    reviewTitle: "راجع المشتريات",
     checkSpeech: "راجع النص واضغط + للإضافة.",
     whisperFail: "خدمة Whisper غير متاحة حالياً. حاول مرة أخرى.",
     pantry: "ماذا لدينا؟",
@@ -202,6 +216,13 @@ const S = {
     langSub: 'لغة التطبيق', rc_starter: 'مقبلات', c_starter: 'مقبلات', palette: 'ألوان ورموز أكثر'
   },
   en: {
+    addSomeVoice: "Add selected ({n})",
+    addAllVoice: "Add all ({n})",
+    didYouMean: "Did you mean",
+    foodName: "Item",
+    heard: "Transcript",
+    reviewHint: "Edit names and quantities below.",
+    reviewTitle: "Review shopping list",
     checkSpeech: "Check the text and tap + to add.",
     whisperFail: "Whisper is unavailable. Please try again.",
     pantry: "What’s at home?",

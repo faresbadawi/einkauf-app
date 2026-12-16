@@ -220,9 +220,12 @@ function spokenList(raw) {
       let product;
       for (let j=Math.min(words.length,i+5);j>i;j--) {
         product=lookup(words.slice(i,j).join(' '));
-        if (product) { found.push(pName(product)); i=j; break; }
+        if (product) { found.push(words.slice(i,j).join(' ')); i=j; break; }
       }
-      if (!product) return [name];
+      if (!product) {
+        if (words.length>1 && nearFoods(words[i]).length===1) { found.push(words[i++]); continue; }
+        return [name];
+      }
     }
     return found;
   }
@@ -248,17 +251,114 @@ function spokenList(raw) {
   return result;
 }
 
-function insertSpeech(text) {
-  const before = new Map(S.items.map(i=>[i.id,i]));
-  const parts=spokenList(text);
-  if (!parts.length) return toast(t('voiceFail'));
-  if (!parts.some(p=>p.product) || parts.filter(p=>!p.product).length > parts.length/2) {
-    const input=$('#addInput');
-    input.value=[input.value.trim(),text.trim()].filter(Boolean).join(', ');
-    input.dispatchEvent(new Event('input',{bubbles:true}));
-    toast(t('checkSpeech'));
-    return;
+// Treat a close spelling as a suggestion only. Existing custom products can
+// themselves be dictation mistakes, so compare those to the base catalogue.
+function spellingDistance(a,b) {
+  let prev=Array.from({length:b.length+1},(_,i)=>i), older;
+  for(let i=1;i<=a.length;i++) {
+    const row=[i];
+    for(let j=1;j<=b.length;j++) {
+      row[j]=Math.min(row[j-1]+1,prev[j]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));
+      if(i>1 && j>1 && a[i-1]===b[j-2] && a[i-2]===b[j-1])
+        row[j]=Math.min(row[j],older[j-2]+1);
+    }
+    older=prev; prev=row;
   }
+  return prev[b.length];
+}
+function exactFood(value) {
+  const name=norm(value), bare=name.replace(/(^| )ال/g,'$1');
+  return allProducts.find(p=>p.n.includes(name)) || allProducts.find(p=>p.n.includes(bare));
+}
+function nearFoods(value) {
+  const name=norm(value).replace(/(^| )ال/g,'$1');
+  if(name.length<4 || name.length>42) return [];
+  const exact=exactFood(value);
+  if(exact && !exact.custom) return [];
+  const max=name.length>=8?2:1, hits=[];
+  for(const p of exact ? PRODUCTS : allProducts) {
+    let best=max+1;
+    for(const alias of p.n) {
+      if(Math.abs(name.length-alias.length)>max || isAr(alias)!==isAr(name)) continue;
+      best=Math.min(best,spellingDistance(name,alias));
+    }
+    if(best<=max) hits.push({p,best});
+  }
+  return hits.sort((a,b)=>a.best-b.best).slice(0,3).map(x=>x.p);
+}
+function speechReview(text) {
+  const rows=spokenList(text).filter(x=>norm(x.name));
+  if(!rows.length) return toast(t('voiceFail'));
+  show(`${head(t('reviewTitle'),t('reviewHint'))}
+    <details class="heard"><summary>${t('heard')}</summary><p dir="auto">${esc(text)}</p></details>
+    <div id="reviewRows"></div>
+    <div class="reviewActions"><button id="reviewSave" class="btn"></button>
+    <button class="btn ghost" data-x="close">${t('cancel')}</button></div>`, 'voiceReview');
+  const box=$('#reviewRows'), save=$('#reviewSave');
+  const selected=()=>rows.filter(r=>r.include && norm(r.name));
+  function count() {
+    const n=selected().length;
+    save.textContent=t(n===rows.length?'addAllVoice':'addSomeVoice',{n});
+    save.disabled=!n;
+  }
+  function update(el,r) {
+    const p=r.product;
+    el.querySelector('.reviewIcon').textContent=p?.emoji || '🛒';
+    const sid=r.sid || (p && defaultStore(p.id,p.cat)), shop=storeMap.get(sid);
+    el.querySelector('.reviewMarket').textContent=shop ? storeName(shop) : '';
+    const options=nearFoods(r.name);
+    el.querySelector('.corrections').innerHTML=options.length ?
+      `<span>${t('didYouMean')}</span>`+options.map(x=>{
+        const label=isAr(r.name)&&x.ar?x.ar:pName(x);
+        return `<button data-correct="${esc(x.id)}" dir="auto">${esc(label)}${label!==pName(x)?' · '+esc(pName(x)):''}</button>`;
+      }).join(''):'';
+    count();
+  }
+  rows.forEach(r=>{
+    r.include=true;
+    const el=document.createElement('div');
+    el.className='reviewItem';
+    el.innerHTML=`<div class="reviewFields">
+      <input type="checkbox" checked aria-label="${t('add')}">
+      <input class="field reviewName" dir="auto" aria-label="${t('foodName')}" value="${esc(r.name)}">
+      <input class="field reviewQty" dir="auto" aria-label="${t('qty')}" placeholder="${t('qty')}" value="${esc(r.qty)}">
+      <button class="removeRow" aria-label="${t('del')}">${ico('trash')}</button></div>
+      <div class="reviewInfo"><span class="reviewIcon"></span><span class="reviewMarket" dir="auto"></span></div>
+      <div class="corrections"></div>`;
+    box.append(el);
+    const name=el.querySelector('.reviewName');
+    el.querySelector('[type=checkbox]').onchange=e=>{r.include=e.target.checked;el.classList.toggle('excluded',!r.include);count();};
+    el.querySelector('.reviewQty').oninput=e=>{r.qty=e.target.value.trim();};
+    name.oninput=()=>{r.name=name.value.trim();r.product=exactFood(r.name);update(el,r);};
+    el.onclick=e=>{
+      if(e.target.closest('.removeRow')) {
+        rows.splice(rows.indexOf(r),1);el.remove();count();
+        if(!rows.length) close();
+        return;
+      }
+      const choice=e.target.closest('[data-correct]');
+      if(choice) {
+        const p=prod(choice.dataset.correct);
+        if(!p) return;
+        r.product=p;
+        name.value=r.name=isAr(r.name)&&p.ar?p.ar:pName(p);
+        update(el,r);
+      }
+    };
+    update(el,r);
+  });
+  sheet.onclick=e=>{
+    if(e.target.closest('[data-x="close"]')) return close();
+    if(e.target===save && !save.disabled) {
+      save.disabled=true;
+      close();
+      insertSpeech(selected());
+    }
+  };
+}
+
+function insertSpeech(parts) {
+  const before = new Map(S.items.map(i=>[i.id,i]));
   for (const {name,qty,sid,product} of parts) {
     if (!norm(name)) continue;
     addEntry(product?.id || 'c:'+norm(name),name,qty,sid);
@@ -574,7 +674,8 @@ const group = (title, arr, style = '', drop) => arr.length ? `<section class="gr
 function suggHtml(text) {
   const name = parseLine(text.split(/[,،]/).pop() || '').name.trim();
   if (name.length < 1) return '';
-  return search(allProducts, name, 8).map(p => `<button type="button" class="sg" data-sugg="${esc(p.id)}"><span>${p.emoji}</span>${esc(pName(p))}</button>`).join('');
+  const matches=[...new Set([...nearFoods(name),...search(allProducts,name,8)])].slice(0,8);
+  return matches.map(p => `<button type="button" class="sg" data-sugg="${esc(p.id)}"><span>${p.emoji}</span>${esc(isAr(name)&&p.ar?p.ar:pName(p))}</button>`).join('');
 }
 
 const stars = () => new Set(S.meta.filter(m => m.id.startsWith('star:')).map(m => m.id.slice(5)));
@@ -710,7 +811,7 @@ async function dictate() {
     stopVoice(true);
     const input=$('#addInput');
     if (!input || !text?.trim()) return toast(t('voiceFail'));
-    insertSpeech(text);
+    speechReview(text);
   }
   try {
     const cloud = !!WORKER;
@@ -751,7 +852,7 @@ async function dictate() {
           if (!first.text || signal.aborted) return finish();
           const score = text=>{
             const parsed=spokenList(text);
-            const hits=parsed.filter(p=>p.product).length;
+            const hits=parsed.filter(p=>p.product || nearFoods(p.name).length===1).length;
             return {hits,ratio:hits/Math.max(1,parsed.length)};
           };
           const initial=score(first.text);
@@ -931,7 +1032,7 @@ function vMore() {
     <button id="fxBtn">${ico('bell')}<span>${t('snd')}<small>${sndSummary()}</small></span>${ico('fwd')}</button>
     <button id="backupBtn">${ico('book')}<span>${t('backup')}</span>${ico('fwd')}</button>
     <button id="histBtn">${ico('clock')}<span>${t('history')}<small>${trips().length ? `${trips().length} × 🧾` : t('noHistory')}</small></span>${ico('fwd')}</button>
-  </div></section><p class="hint center">Unser Tisch · v25</p>`;
+  </div></section><p class="hint center">Unser Tisch · v26</p>`;
 }
 
 /* ---------- Render ---------- */

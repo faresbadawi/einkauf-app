@@ -613,3 +613,22 @@ html[lang] .listTop h1{font-size:clamp(1rem,6.1vw,1.95rem)}
 .cookBox p{font-size:1.4rem;line-height:1.55;min-height:4em}
 .cookBox small{color:var(--acc);font-weight:700}
 .cookBox button:disabled{opacity:.4}
+
+/* Review spoken items before writing anything to the household. */
+.voiceReview .sheet{gap:10px}
+.heard{font-size:.9rem;color:var(--muted);overflow-wrap:anywhere}
+.heard summary{cursor:pointer;padding:5px 0}
+.heard p{color:var(--ink);margin:6px 0}
+#reviewRows{display:grid;gap:8px}
+.reviewItem{padding:10px 6px 9px 10px;border-radius:17px;border:1px solid var(--line);background:var(--surface)}
+.reviewFields{display:grid;grid-template-columns:26px minmax(0,1fr) 25% 38px;align-items:center;gap:6px}
+.reviewFields .field{font-size:1rem;min-width:0;padding:10px 8px;border-radius:11px}
+.reviewFields [type=checkbox]{width:21px;height:21px;margin:0;accent-color:var(--acc);cursor:pointer}
+.removeRow{height:44px;display:grid;place-items:center;color:var(--muted)}
+.removeRow:hover{color:var(--danger)}
+.reviewInfo,.corrections{display:flex;align-items:center;gap:6px;font-size:.84rem;color:var(--muted);margin:5px 0 0;padding-inline-start:32px;flex-wrap:wrap}
+.corrections:empty{display:none}
+.corrections button{padding:9px 12px;color:var(--acc);background:var(--acc-soft);font-weight:650;border-radius:12px}
+.reviewItem.excluded .field,.reviewItem.excluded .reviewInfo{opacity:.55}
+.reviewActions{position:sticky;bottom:0;background:var(--bg);display:grid;gap:6px;padding-top:8px}
+.reviewActions .btn:disabled{opacity:.5}

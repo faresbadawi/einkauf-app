@@ -98,7 +98,7 @@ const RAW = {
 🥬|Feldsalat|خس الحقل|Lamb's lettuce
 🥬|Rucola|جرجير|Rocket|arugula
 🥬|Spinat|سبانخ|Spinach|blattspinat
-🥬|Weißkohl|ملفوف|White cabbage|kohl,krautkopf
+🥬|Weißkohl|ملفوف|White cabbage|kohl,krautkopf,malfouf,malfuf,malfoof,ملفوف ابيض,كرنب
 🥬|Rotkohl|ملفوف أحمر|Red cabbage
 🥬|Spitzkohl|ملفوف مدبب|Pointed cabbage
 🥬|Wirsing|ملفوف مجعد|Savoy cabbage
