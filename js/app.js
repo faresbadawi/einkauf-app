@@ -286,35 +286,50 @@ function nearFoods(value) {
   }
   return hits.sort((a,b)=>a.best-b.best).slice(0,3).map(x=>x.p);
 }
-function speechReview(text) {
-  const rows=spokenList(text).filter(x=>norm(x.name));
-  if(!rows.length) return toast(t('voiceFail'));
-  show(`${head(t('reviewTitle'),t('reviewHint'))}
-    <details class="heard"><summary>${t('heard')}</summary><p dir="auto">${esc(text)}</p></details>
+function speechReview(session) {
+  const rows=[];
+  show(`<div class="liveTop">${head(t('liveTitle'))}
+    <div class="liveBar"><div><canvas id="voiceWave" width="320" height="72"></canvas><small id="voiceStatus" role="status"></small></div>
+    <button id="liveStop" disabled><i></i>${t('stopVoice')}</button></div>
+    <small id="voiceError" role="alert"></small></div>
+    <div class="liveBody"><p class="hint" id="liveHint">${t('liveHint')}</p>
     <div id="reviewRows"></div>
-    <div class="reviewActions"><button id="reviewSave" class="btn"></button>
+    <details class="heard" hidden><summary>${t('heard')}</summary><p dir="auto"></p></details></div>
+    <div class="reviewActions"><button id="reviewSave" class="btn" disabled></button>
     <button class="btn ghost" data-x="close">${t('cancel')}</button></div>`, 'voiceReview');
   const box=$('#reviewRows'), save=$('#reviewSave');
   const selected=()=>rows.filter(r=>r.include && norm(r.name));
   function count() {
     const n=selected().length;
     save.textContent=t(n===rows.length?'addAllVoice':'addSomeVoice',{n});
-    save.disabled=!n;
+    save.disabled=!n || !session.stopped || session.pending>0;
+    $('#liveHint').textContent=rows.length?t('reviewHint'):session.stopped&&!session.pending?t('noVoiceItems'):t('liveHint');
   }
   function update(el,r) {
     const p=r.product;
     el.querySelector('.reviewIcon').textContent=p?.emoji || '🛒';
     const sid=r.sid || (p && defaultStore(p.id,p.cat)), shop=storeMap.get(sid);
     el.querySelector('.reviewMarket').textContent=shop ? storeName(shop) : '';
-    const options=nearFoods(r.name);
+    const options=r.keep?[]:nearFoods(r.name);
     el.querySelector('.corrections').innerHTML=options.length ?
       `<span>${t('didYouMean')}</span>`+options.map(x=>{
         const label=isAr(r.name)&&x.ar?x.ar:pName(x);
         return `<button data-correct="${esc(x.id)}" dir="auto">${esc(label)}${label!==pName(x)?' · '+esc(pName(x)):''}</button>`;
-      }).join(''):'';
+      }).join('')+`<button data-keep>${t('keepWord')}</button>`:'';
     count();
   }
-  rows.forEach(r=>{
+  function append(text) {
+    const heard=$('.heard');
+    heard.hidden=false;
+    heard.querySelector('p').textContent+=[heard.querySelector('p').textContent?' · ':'',text].join('');
+    const body=$('.liveBody');
+    const follow=body.scrollTop+body.clientHeight>=body.scrollHeight-60 && !box.contains(document.activeElement);
+    const parts=spokenList(text).filter(x=>norm(x.name));
+    for (const r of parts) addRow(r);
+    if (follow) body.scrollTop=body.scrollHeight;
+  }
+  function addRow(r) {
+    rows.push(r);
     r.include=true;
     const el=document.createElement('div');
     el.className='reviewItem';
@@ -329,13 +344,14 @@ function speechReview(text) {
     const name=el.querySelector('.reviewName');
     el.querySelector('[type=checkbox]').onchange=e=>{r.include=e.target.checked;el.classList.toggle('excluded',!r.include);count();};
     el.querySelector('.reviewQty').oninput=e=>{r.qty=e.target.value.trim();};
-    name.oninput=()=>{r.name=name.value.trim();r.product=exactFood(r.name);update(el,r);};
+    name.oninput=()=>{r.keep=false;r.name=name.value.trim();r.product=exactFood(r.name);update(el,r);};
     el.onclick=e=>{
       if(e.target.closest('.removeRow')) {
         rows.splice(rows.indexOf(r),1);el.remove();count();
-        if(!rows.length) close();
+
         return;
       }
+      if (e.target.closest('[data-keep]')) { r.keep=true; update(el,r); return; }
       const choice=e.target.closest('[data-correct]');
       if(choice) {
         const p=prod(choice.dataset.correct);
@@ -346,8 +362,9 @@ function speechReview(text) {
       }
     };
     update(el,r);
-  });
+  }
   sheet.onclick=e=>{
+    if(e.target.closest('#liveStop')) return stopVoice();
     if(e.target.closest('[data-x="close"]')) return close();
     if(e.target===save && !save.disabled) {
       save.disabled=true;
@@ -355,6 +372,8 @@ function speechReview(text) {
       insertSpeech(selected());
     }
   };
+  count();
+  return {append,count};
 }
 
 function insertSpeech(parts) {
@@ -728,36 +747,137 @@ function quickPicks() {
 
 let voiceSession = null;
 function voiceView() {
-  const box = $('#addForm'), input = $('#addInput');
-  if (!box || !input) return;
-  const session = voiceSession;
-  box.classList.toggle('recording', !!session);
-  box.querySelector('.inp').hidden = !!session;
-  box.querySelector('[type=submit]').disabled = !!session;
-  $('#voiceStrip').hidden = !session;
-  $('#voiceBtn').disabled = !!session?.waiting;
-  $('#voiceBtn').setAttribute('aria-label',t(session?'stopVoice':'voice'));
-  $('#voiceBtn').title = t(session?'stopVoice':'voice');
-  if (session) $('#voiceStatus').textContent = session.status;
+  const s = voiceSession;
+  if (!s || !$('#liveStop')) return;
+  const busy = s.pending > 0;
+  $('#liveStop').disabled = s.waiting;
+  $('#liveStop').hidden = s.stopped;
+  $('#voiceWave').hidden = s.stopped;
+  $('#voiceStatus').textContent = s.stopped
+    ? busy ? t('processing') : t('reviewTitle')
+    : s.waiting ? t('preparing') : s.browser ? t('listen') : 'Whisper · '+(busy?t('processing'):t('listen'));
+  $('#voiceError').textContent = s.error || '';
+  s.review?.count();
 }
 function stopVoice(cancel = false) {
-  const s = voiceSession;
+  const s=voiceSession;
   if (!s) return;
   if (cancel) {
-    voiceSession = null;
+    voiceSession=null;
     s.control.abort();
     s.rec?.abort?.();
   }
+  if (s.stopped) return;
+  s.stopped=true;
+  s.waiting=true;
   clearTimeout(s.timer);
   cancelAnimationFrame(s.frame);
-  if (s.rec?.state === 'recording') s.rec.stop();
-  else if (!cancel && s.browser && !s.waiting) s.rec?.stop();
+  if (!s.browser && s.rec?.state==='recording') {
+    if (cancel) s.rec.stop();
+    else finishSegment(s);
+  } else if (!cancel && s.browser && s.rec) {
+    s.pending++;
+    try { s.rec.stop(); } catch { s.pending--; }
+  }
   s.stream?.getTracks().forEach(x=>x.stop());
   s.audio?.close().catch(()=>{});
-  s.audio = null;
-  s.waiting = true;
-  s.status = s.browser ? t('processing') : 'Whisper · '+t('processing');
+  if (!cancel) voiceView();
+}
+function startSegment(s) {
+  // A new recorder produces an independently decodable file, including its header.
+  const rec=s.rec=new MediaRecorder(s.stream);
+  const parts=[];
+  s.started=performance.now();
+  s.lastSound=0;
+  s.voiced=0;
+  rec.ondataavailable=e=>{ if(e.data.size) parts.push(e.data); };
+  rec.onerror=()=>{
+    if (s.control.signal.aborted) return;
+    s.error=t('voiceFail');
+    stopVoice();
+  };
+  rec.onstop=()=>{
+    if (s.control.signal.aborted) return;
+    if (!rec.queued) {
+      if (!s.stopped) { s.error=t('voiceFail'); stopVoice(); }
+      return;
+    }
+    const blob=new Blob(parts,{type:rec.mimeType});
+    // Preserve speaking order even on a slow connection.
+    s.queue=s.queue.then(async()=>{
+      if(s.control.signal.aborted) return;
+      try {
+        if(!blob.size) throw Error();
+        const text=await transcribe(s,blob);
+        if (!s.control.signal.aborted) {
+          if (text?.trim()) s.review.append(text);
+          else if(!s.error) s.error=t('unclearPart');
+        }
+      } catch {
+        if (!s.control.signal.aborted) s.error=t('unclearPart');
+      } finally {
+        s.pending--;
+        if (!s.control.signal.aborted) voiceView();
+      }
+    });
+  };
+  rec.start();
+}
+function finishSegment(s) {
+  const rec=s.rec;
+  if (rec?.state!=='recording') return;
+  if (s.voiced>=60) {
+    rec.queued=true;
+    s.pending++;
+    s.sent++;
+  }
+  rec.stop();
+  if (!s.stopped) {
+    try { startSegment(s); }
+    catch { s.error=t('voiceFail'); stopVoice(); }
+  }
   voiceView();
+}
+function segmentSpeech(s,rms,now,dt) {
+  if (s.browser || s.stopped || s.rec?.state!=='recording') return;
+  if (rms>0.009) { s.lastSound=now; s.voiced+=dt; }
+  const elapsed=now-s.started, quiet=now-s.lastSound;
+  // Bound requests per recording. Reserve one final segment for Stop.
+  if (s.sent>=6 || s.voiced<100 || s.pending>=2) return;
+  if ((elapsed>1450 && quiet>460) || (elapsed>3600 && quiet>145) || elapsed>6500) finishSegment(s);
+}
+async function transcribe(s,blob) {
+  const signal=s.control.signal;
+  const request = suffix=>fetch(WORKER+'dictate'+suffix,{method:'POST',headers:{'X-Household':code},
+    body:blob,signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])});
+  const r=await request('');
+  if (!r.ok) {
+    s.error=t(r.status===403?'voiceDenied':'whisperFail');
+    return null;
+  }
+  const first=await r.json();
+  if (!first.text || signal.aborted) return '';
+  const score = text=>{
+    const parsed=spokenList(text);
+    const hits=parsed.filter(p=>p.product || nearFoods(p.name).length===1).length;
+    return {hits,ratio:hits/Math.max(1,parsed.length)};
+  };
+  const initial=score(first.text);
+  if (initial.ratio<1 && s.retries<2 && !signal.aborted) {
+    s.retries++;
+    const detected={German:'de',Arabic:'ar',English:'en'}[first.language];
+    const lang=initial.ratio>=0.5 ? detected || getLang()
+      : detected==='ar' || detected==='en' ? 'ar' : getLang();
+    try {
+      const retry=await request('?lang='+lang);
+      const alt=retry.ok && (await retry.json()).text;
+      if (alt) {
+        const next=score(alt);
+        if (next.hits>initial.hits && next.ratio>=initial.ratio) return alt;
+      }
+    } catch { /* The first transcript remains usable. */ }
+  }
+  return first.text;
 }
 // Display recent speech energy over time, not individual samples or frequency bins.
 function wave(s, now = performance.now()) {
@@ -770,6 +890,7 @@ function wave(s, now = performance.now()) {
   const rms = Math.sqrt(sum/s.samples.length);
   const dt = Math.min(80,now-(s.lastFrame ?? now));
   s.lastFrame = now;
+  segmentSpeech(s,rms,now,dt);
   const level = Math.max(0,rms-0.009);
   const target = level / (level+0.115);
   s.envelope += (target-s.envelope)*(1-Math.exp(-dt/(target>s.envelope?48:165)));
@@ -802,26 +923,28 @@ function wave(s, now = performance.now()) {
   s.frame=requestAnimationFrame(time=>wave(s,time));
 }
 async function dictate() {
-  if (voiceSession) return stopVoice();
-  const s = voiceSession = { waiting:true, control:new AbortController(),status:t('preparing')};
+  if (voiceSession) return;
+  const cloud=!!WORKER;
+  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if (cloud ? !window.MediaRecorder : !Recognition) return toast(t('voiceFail'));
+  if (cloud && !localStorage.getItem('ut:liveConsent')) {
+    if (!confirm(t('autoVoice'))) return;
+    localStorage.setItem('ut:liveConsent','1');
+  }
+  const s={waiting:true,stopped:false,browser:!cloud,pending:0,sent:0,retries:0,
+    queue:Promise.resolve(),control:new AbortController()};
+  s.review=speechReview(s);
+  voiceSession=s;
+  sheetCleanup=()=>{ if (voiceSession===s) stopVoice(true); };
   const signal=s.control.signal;
   voiceView();
-  function finish(text) {
-    if (voiceSession!==s) return;
-    stopVoice(true);
-    const input=$('#addInput');
-    if (!input || !text?.trim()) return toast(t('voiceFail'));
-    speechReview(text);
-  }
   try {
-    const cloud = !!WORKER;
-    s.browser=!cloud;
-    const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-    if (cloud ? !window.MediaRecorder : !Recognition) return finish();
-    if (cloud && !localStorage.getItem('ut:voiceConsent') && !confirm(t('autoVoice'))) return stopVoice(true);
-    if (cloud) localStorage.setItem('ut:voiceConsent','1');
     s.stream=await navigator.mediaDevices.getUserMedia({audio:true});
-    if (signal.aborted || document.hidden) { if (!signal.aborted) stopVoice(true); s.stream.getTracks().forEach(x=>x.stop()); return; }
+    if (signal.aborted || document.hidden || !dlg.open) {
+      s.stream.getTracks().forEach(x=>x.stop());
+      if (!signal.aborted) stopVoice();
+      return;
+    }
     s.audio=new AudioContext();
     s.analyser=s.audio.createAnalyser();
     s.analyser.fftSize=1024;
@@ -831,72 +954,37 @@ async function dictate() {
     s.audio.createMediaStreamSource(s.stream).connect(s.analyser);
     s.audio.resume().catch(()=>{});
     s.waiting=false;
-    s.status=cloud?'Whisper · Auto':t('listen')+' '+getLang().toUpperCase();
-    if (cloud) {
-      const parts=[], rec=s.rec=new MediaRecorder(s.stream);
-      rec.ondataavailable=e=>parts.push(e.data);
-      rec.onerror=()=>finish();
-      rec.onstop=async()=>{
-        if(signal.aborted) return;
-        try {
-          const blob = new Blob(parts,{type:rec.mimeType});
-          const request = suffix=>fetch(WORKER+'dictate'+suffix,{method:'POST',headers:{'X-Household':code},
-            body:blob,signal:AbortSignal.any([signal,AbortSignal.timeout(20000)])});
-          const r=await request('');
-          if (!r.ok) {
-            if (voiceSession!==s) return;
-            stopVoice(true);
-            return toast(t(r.status===403?'voiceDenied':'whisperFail'));
-          }
-          const first=await r.json();
-          if (!first.text || signal.aborted) return finish();
-          const score = text=>{
-            const parsed=spokenList(text);
-            const hits=parsed.filter(p=>p.product || nearFoods(p.name).length===1).length;
-            return {hits,ratio:hits/Math.max(1,parsed.length)};
-          };
-          const initial=score(first.text);
-          let best=first.text;
-          if (initial.ratio<1 && !signal.aborted) {
-            // One bounded retry only, using the same recording and no household catalogue.
-            const detected={German:'de',Arabic:'ar',English:'en'}[first.language];
-            const lang=initial.ratio>=0.5 ? detected || getLang()
-              : detected==='ar' || detected==='en' ? 'ar' : getLang();
-            try {
-              const retry=await request('?lang='+lang);
-              const alt=retry.ok && (await retry.json()).text;
-              if (alt) {
-                const next=score(alt);
-                if (next.hits>initial.hits && next.ratio>=initial.ratio) best=alt;
-              }
-            } catch { /* Keep the first transcript if the second pass is unavailable. */ }
-          }
-          finish(best);
-        } catch { finish(); }
-      };
-      rec.start();
-    } else {
+    if (cloud) startSegment(s);
+    else {
       const rec=s.rec=new Recognition();
       rec.lang={de:'de-DE',ar:'ar-SA',en:'en-GB'}[getLang()];
       rec.continuous=true; rec.interimResults=true;
       rec.onresult=e=>{
         if (signal.aborted) return;
-        s.text=Array.from(e.results,r=>r[0].transcript).join(', ');
-        s.status=s.text;
+        for (let i=e.resultIndex;i<e.results.length;i++) {
+          if (e.results[i].isFinal) s.review.append(e.results[i][0].transcript);
+        }
+      };
+      rec.onerror=()=>{ if(!signal.aborted) s.error=t('voiceFail'); };
+      rec.onend=()=>{
+        if(signal.aborted) return;
+        s.rec=null;
+        if(!s.stopped) stopVoice();
+        s.pending=0;
         voiceView();
       };
-      rec.onerror=()=>finish();
-      rec.onend=()=>finish(s.text);
       rec.start();
     }
     voiceView();
     wave(s);
     s.timer=setTimeout(()=>{if(voiceSession===s)stopVoice();},30000);
-  } catch { finish(); }
+  } catch {
+    if (!signal.aborted) { s.error=t('voiceFail'); s.rec=null; stopVoice(); }
+  }
 }
 addEventListener('pagehide',()=>stopVoice(true));
 document.addEventListener('visibilitychange',()=>{
-  if (document.hidden && voiceSession && !voiceSession.waiting) stopVoice(true);
+  if (document.hidden && voiceSession && !voiceSession.waiting) stopVoice();
 });
 function vList() {
   const open = S.items.filter(i => !i.done), done = S.items.filter(i => i.done).sort((a, b) => (b.u || 0) - (a.u || 0));
@@ -934,7 +1022,6 @@ function vList() {
   </div>
 </header>
   <form class="add" id="addForm" autocomplete="off"><label class="inp"><input id="addInput" dir="auto" placeholder="${t('addPh')}" enterkeyhint="done"></label>
-    <div id="voiceStrip" hidden><button type="button" id="cancelVoice" aria-label="${t('cancelVoice')}">×</button><div><canvas id="voiceWave" width="320" height="72"></canvas><small id="voiceStatus" role="status"></small></div></div>
     <button type="button" class="catBtn" id="voiceBtn" aria-label="${t('voice')}" title="${t('voice')}"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg></button>
     <button type="submit" class="catBtn" aria-label="${t('add')}">${ico('plus')}</button></form>
   <div class="sugg" id="sugg"></div>
@@ -1032,7 +1119,7 @@ function vMore() {
     <button id="fxBtn">${ico('bell')}<span>${t('snd')}<small>${sndSummary()}</small></span>${ico('fwd')}</button>
     <button id="backupBtn">${ico('book')}<span>${t('backup')}</span>${ico('fwd')}</button>
     <button id="histBtn">${ico('clock')}<span>${t('history')}<small>${trips().length ? `${trips().length} × 🧾` : t('noHistory')}</small></span>${ico('fwd')}</button>
-  </div></section><p class="hint center">Unser Tisch · v26</p>`;
+  </div></section><p class="hint center">Unser Tisch · v27</p>`;
 }
 
 /* ---------- Render ---------- */
@@ -1610,7 +1697,6 @@ document.addEventListener('click', async e => {
   if (tab) { S.tab = tab.dataset.tab; scrollTo(0, 0); render(); return; }
   if (Date.now() - suppressClick < 450) return;
   if (dlg.open) return;
-  if (el.closest('#cancelVoice')) return stopVoice(true);
   if (el.closest('#pantryBtn')) return pantryDialog();
   if (el.closest('#familyBtn')) return familyDialog();
   if (el.closest('#starsBtn')) return manageStars();

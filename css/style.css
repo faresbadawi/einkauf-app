@@ -595,16 +595,8 @@ input,textarea,select{font-size:max(16px,1em)}
 .listTop .shopTools button:active{transform:scale(.95)}
 html[lang] .listTop h1{font-size:clamp(1rem,6.1vw,1.95rem)}
 @media(max-width:359px){.listTop .shopTools{gap:3px}html[lang] .listTop h1{font-size:5.25vw}}
-#addForm [hidden],#addForm.recording [type=submit],#addForm.recording #voiceBtn svg{display:none}
-#voiceStrip{flex:1;min-width:0;display:flex;align-items:center;gap:6px;color:var(--acc)}
-#voiceStrip>div{flex:1;min-width:0;text-align:center}
 #voiceWave{display:block;width:100%;height:27px}
 #voiceStatus{display:block;font-size:.73rem;line-height:16px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
-#cancelVoice{width:40px;height:44px;font-size:1.55rem;color:var(--muted)}
-#addForm.recording{border-color:var(--acc);background:var(--acc-soft)}
-#addForm.recording #voiceBtn{border-radius:50%;background:var(--acc);color:var(--acc-ink)}
-#addForm.recording #voiceBtn:after{content:'';width:14px;height:14px;border-radius:4px;background:currentColor}
-#addForm.recording #voiceBtn:disabled{opacity:.55}
 #pantryBtn{color:var(--acc);background:var(--acc-soft);border-color:transparent}
 #matches .oe{font-size:.92rem;min-width:50px;color:var(--acc)}
 #matches .opt{width:100%;text-align:start}
@@ -632,3 +624,20 @@ html[lang] .listTop h1{font-size:clamp(1rem,6.1vw,1.95rem)}
 .reviewItem.excluded .field,.reviewItem.excluded .reviewInfo{opacity:.55}
 .reviewActions{position:sticky;bottom:0;background:var(--bg);display:grid;gap:6px;padding-top:8px}
 .reviewActions .btn:disabled{opacity:.5}
+
+/* Keep the microphone and the final action visible while the list grows. */
+.voiceReview .sheet{height:min(84dvh,760px);overflow:hidden}
+.voiceReview .liveBody{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+.liveBar{display:flex;align-items:center;gap:14px;margin-top:12px;padding:8px 10px 8px 14px;background:var(--acc-soft);color:var(--acc);border-radius:18px}
+.liveBar>div{flex:1;min-width:0;text-align:center}
+.liveBar [hidden]{display:none!important}
+#liveStop{display:flex;align-items:center;gap:8px;min-height:44px;background:var(--acc);color:var(--acc-ink);padding:0 14px;border-radius:14px;font-weight:650}
+#liveStop i{display:block;width:12px;height:12px;border-radius:3px;background:currentColor}
+#liveStop:disabled{opacity:.55}
+#voiceError:not(:empty){display:block;margin-top:6px;color:var(--danger)}
+#liveHint{margin:2px 0 10px}
+.corrections [data-keep]{background:none;color:var(--muted);text-decoration:underline}
+.liveBody .reviewItem{animation:voiceArrival .24s ease-out}
+.liveBody .heard{margin-top:8px}
+@keyframes voiceArrival{from{opacity:.2;transform:translateY(7px)}}
+@media(prefers-reduced-motion:reduce){.liveBody .reviewItem{animation:none}}

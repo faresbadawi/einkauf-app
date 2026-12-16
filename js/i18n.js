@@ -1,6 +1,11 @@
 // Alle Texte der App auf Deutsch, Arabisch und Englisch.
 const S = {
   de: {
+    unclearPart: "Ein Abschnitt konnte nicht erkannt werden. Bitte Liste prüfen.",
+    noVoiceItems: "Keine Artikel erkannt. Schließe das Fenster und versuche es noch einmal.",
+    keepWord: "So lassen",
+    liveHint: "Sprich deine Artikel und mach kurze Pausen. Tippe am Ende auf Stopp.",
+    liveTitle: "Einkauf diktieren",
     addSomeVoice: "Auswahl hinzufügen ({n})",
     addAllVoice: "Alle hinzufügen ({n})",
     didYouMean: "Meintest du",
@@ -38,7 +43,7 @@ const S = {
     recipeRetry: "Bitte versuche es erneut oder füge den Rezepttext direkt ein.",
     voiceDenied: "Diktat für diesen Haushalt nicht freigeschaltet",
     stopVoice: "Stopp",
-    autoVoice: "Deutsch, Arabisch oder Englisch sprechen. Beim Stoppen geht die Aufnahme über den Server an Groq. Maximal 30 Sekunden.",
+    autoVoice: "Beim Sprechen werden kurze Audioabschnitte über den Server an Groq gesendet. Die Aufnahme endet nach spätestens 30 Sekunden. Fortfahren?",
     starHint: "Mit ★ markierst du Favoriten. „Oft gekauft“ basiert auf den letzten 12 Einkäufen.",
     waitSync: "Bitte zuerst synchronisieren.",
     restored: "{n} Einträge ergänzt",
@@ -113,6 +118,11 @@ const S = {
     langSub: 'Sprache der App', rc_starter: 'Vorspeisen', c_starter: 'Vorspeise', palette: 'Mehr Farben & Symbole'
   },
   ar: {
+    unclearPart: "تعذر فهم جزء من التسجيل. راجع القائمة.",
+    noVoiceItems: "لم تُحدّد أي أصناف. أغلق النافذة وحاول مرة أخرى.",
+    keepWord: "اتركها كما هي",
+    liveHint: "اذكر المشتريات مع وقفات قصيرة ثم اضغط إيقاف.",
+    liveTitle: "إملاء المشتريات",
     addSomeVoice: "إضافة المحدد ({n})",
     addAllVoice: "إضافة الكل ({n})",
     didYouMean: "هل تقصد",
@@ -150,7 +160,7 @@ const S = {
     recipeRetry: "حاول مرة أخرى أو الصق نص الوصفة مباشرةً.",
     voiceDenied: "الإملاء غير مفعّل لهذه الأسرة",
     stopVoice: "إيقاف",
-    autoVoice: "تحدث بالعربية أو الألمانية أو الإنجليزية. عند الإيقاف يُرسل الصوت عبر الخادم إلى Groq. الحد 30 ثانية.",
+    autoVoice: "تُرسَل مقاطع صوتية قصيرة إلى Groq عبر الخادم أثناء الكلام. يتوقف التسجيل بعد 30 ثانية كحد أقصى. هل تريد المتابعة؟",
     starHint: "اضغط ★ لحفظ المفضلة. تتكرر المشتريات وفق آخر 12 جولة تسوق.",
     waitSync: "يرجى المزامنة أولاً.",
     restored: "تمت إضافة {n} سجلاً",
@@ -216,6 +226,11 @@ const S = {
     langSub: 'لغة التطبيق', rc_starter: 'مقبلات', c_starter: 'مقبلات', palette: 'ألوان ورموز أكثر'
   },
   en: {
+    unclearPart: "Part of the recording was unclear. Check the list.",
+    noVoiceItems: "No items to add. Close and try again.",
+    keepWord: "Keep as spoken",
+    liveHint: "Pause briefly between items. Tap Stop when finished.",
+    liveTitle: "Dictate shopping list",
     addSomeVoice: "Add selected ({n})",
     addAllVoice: "Add all ({n})",
     didYouMean: "Did you mean",
@@ -253,7 +268,7 @@ const S = {
     recipeRetry: "Try again or paste the recipe text directly.",
     voiceDenied: "Dictation unavailable for this household",
     stopVoice: "Stop",
-    autoVoice: "Speak English, Arabic or German. On stop, audio goes via the server to Groq. Up to 30 seconds.",
+    autoVoice: "Short audio clips are sent to Groq via the server as you speak. Recording stops after 30 seconds. Continue?",
     starHint: "Use ★ to mark favourites. Frequent purchases use the last 12 trips.",
     waitSync: "Sync first.",
     restored: "Added {n} records",
