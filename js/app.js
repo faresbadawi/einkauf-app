@@ -3,7 +3,6 @@ import { workerUrl } from './config.js';
 import { t, getLang, setLang, applyLang, LANGS } from './i18n.js';
 import { CATS, CAT, CAT_ORDER, PRODUCTS, PRODUCT, norm, search, findProduct } from './catalog.js';
 import { demoRecipes } from './demo.js';
-import { OLD_LIST } from './oldlist.js';
 
 /* ---------- Helfer ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -15,15 +14,14 @@ const normCode = c => c.toUpperCase().replace(/[^A-Z0-9]/g, '');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const isAr = s => /[؀-ۿ]/.test(s);
 const WORKER = (localStorage.getItem('ut:worker') ?? workerUrl).trim().replace(/\/?$/, '/').replace(/^\/$/, '');
-const gkey = () => { try { return localStorage.getItem('ut:gkey') || ''; } catch { return ''; } };
-const aiHeaders = json => ({ ...(json ? { 'Content-Type': 'application/json' } : {}), ...(gkey() ? { 'X-Gemini-Key': gkey() } : {}) });
+const aiHeaders = json => json ? { "Content-Type": "application/json" } : {};
 
 const IC = {
   bag: 'M5.5 8h13l1 12h-15l1-12zM9 8V7a3 3 0 0 1 6 0v1',
   book: 'M5 4.5h10.5A2.5 2.5 0 0 1 18 7v12.500H7.500A2.500 2.500 0 0 1 5 17V4.500zM5 17a2.500 2.500 0 0 1 2.500-2.500H18M9 8.500h5',
   cal: 'M4.500 6.500h15v13h-15zM4.500 10.500h15M8.500 4v4M15.500 4v4',
   sliders: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
-  grid: 'M4.500 4.500h6v6h-6zM13.500 4.500h6v6h-6zM4.500 13.500h6v6h-6zM13.500 13.500h6v6h-6z',
+  grid: 'M5.1 3.5h3.8q1.6 0 1.6 1.6v3.8q0 1.6-1.6 1.6h-3.8q-1.6 0-1.6-1.6v-3.8q0-1.6 1.6-1.6zM5.1 13.5h3.8q1.6 0 1.6 1.6v3.8q0 1.6-1.6 1.6h-3.8q-1.6 0-1.6-1.6v-3.8q0-1.6 1.6-1.6zM15.1 3.5h3.8q1.6 0 1.6 1.6v3.8q0 1.6-1.6 1.6h-3.8q-1.6 0-1.6-1.6v-3.8q0-1.6 1.6-1.6zM15.1 13.5h3.8q1.6 0 1.6 1.6v3.8q0 1.6-1.6 1.6h-3.8q-1.6 0-1.6-1.6v-3.8q0-1.6 1.6-1.6z',
   plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', close: 'M6 6l12 12M18 6L6 18', check: 'M5 12.500l4.500 4.500L19 7.500',
   search: 'M11 17a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM20 20l-4.500-4.500',
   heart: 'M12 20s-7.500-4.600-7.500-10.200A4.300 4.300 0 0 1 12 7.200a4.300 4.300 0 0 1 7.500 2.600C19.500 15.400 12 20 12 20z',
@@ -52,7 +50,7 @@ const ico = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d=
 const S = {
   tab: 'list', items: [], recipes: [], plan: [], stores: [], prefs: [], custom: [], meta: [],
   storeF: '', doneOpen: false, q: '', rcat: 'all', fav: false, week: 0,
-  net: { state: 'local', peers: 1, synced: true }, ai: null
+  net: { state: 'local', peers: 1, synced: true }
 };
 let store, code;
 let storeMap = new Map(), prefMap = new Map(), customMap = new Map(), allProducts = PRODUCTS;
@@ -191,15 +189,181 @@ function mergeQty(a, b) {
 /* ---------- Einkaufsliste: Aktionen ---------- */
 /** Typische Artikel vom arabischen Markt, auch wenn ihre Kategorie allgemein ist */
 const ARAB_KEYS = new Set(['arabisches-brot', 'saj-brot-markouk', 'tannour-brot', 'samoon', 'lavash', 'halal-fleisch', 'lammfleisch', 'lammkeule', 'lammschulter', 'lammkoteletts', 'lammhack', 'ziegenfleisch', 'kleine-auberginen', 'helle-zucchini', 'okra', 'minigurken', 'peperoni', 'koriander', 'minze', 'petersilie', 'portulak', 'wilder-zaatar', 'frische-kichererbsen', 'sucuk', 'pastirma', 'doener-fleisch', 'kebab-spiesse', 'tk-molokhia', 'tk-okra', 'tk-falafel', 'tk-kibbeh', 'tk-sambousek', 'filoteig', 'manti', 'zaatar', 'sumach', 'sieben-gewuerze', 'baharat', 'kibbeh-gewuerz', 'falafel-gewuerz', 'schwarzkuemmel', 'kardamom', 'bulgur', 'freekeh', 'dicke-bohnen', 'rote-linsen', 'basmatireis', 'rundkornreis', 'suppennudeln', 'feta', 'hirtenkaese', 'kaschkaval-kaese', 'ayran']);
+// One vote per completed trip. Never infer a physical location.
+function usualShop(key) {
+  const counts = new Map();
+  for (const trip of trips().slice(0, 12)) {
+    const sid = trip.items.find(x => x.key === key)?.store;
+    if (storeMap.has(sid)) counts.set(sid, (counts.get(sid) || 0) + 1);
+  }
+  const [first, second] = [...counts].sort((a,b) => b[1] - a[1]);
+  return first && first[1] >= 2 && first[1] > (second?.[1] || 0) ? first[0] : '';
+}
+
+function shopPhrase(raw) {
+  const m = raw.trim().match(/^(.+?)\s+(?:vom|von|bei|im|aus|from|at|من|عند|في)\s+(?:(?:dem|der|the)\s+)?(.+)$/iu);
+  if (!m) return { text: raw };
+  const names = {arab:['arabischen Markt','arabischer Markt','Arab market','Arabic market','السوق العربي','العربي'],
+    super:['Supermarkt','supermarket','السوبرماركت','السوبر ماركت'],dm:['dm','دي ام'],ross:['Rossmann','روسمان']};
+  const match = stores().find(s => [storeName(s), ...(names[s.std] || [])].some(v=>norm(v)===norm(m[2])));
+  return match ? { text:m[1], sid:match.id } : { text:raw };
+}
+function spokenList(raw) {
+  const nums = {ein:1,eine:1,einen:1,zwei:2,drei:3,vier:4,fünf:5,one:1,two:2,three:3,four:4,five:5,'اثنين':2,'ثلاث':3,'أربع':4,'خمس':5};
+  return raw.trim().replace(/^(ich brauche|wir brauchen|ich möchte|i need|we need|بدي|أريد|بدنا)\s+/iu,'')
+    .replace(/[.،,。]+$/u,'').split(/[,،;\n]+|\s+(?:und|and|و)\s+|\s+و(?=[\u0621-\u064A]{2,})/giu)
+    .map(x=>x.trim().replace(/^(\S+)\s+/u,(full,w)=>Object.hasOwn(nums,w.toLowerCase()) ? nums[w.toLowerCase()]+' ' : full)
+      .replace(/^(\d+)\s+(?:kilo(?:gramm|grams?)?|kilogramm)\s+/i,'$1 kg ').replace(/^كيلو\s+/,'1 كغ '))
+    .filter(Boolean).join(', ');
+}
+
+const pantryText = () => S.meta.find(x=>x.id==='pantry')?.text || '';
+function ingredientKey(line) {
+  const name = parseLine(line).name.replace(/\([^)]*\)/g,'').trim();
+  return findProduct(allProducts,name)?.id || norm(name);
+}
+const pantryKeys = text => new Set(text.split(/[,،;\n]+/).map(ingredientKey).filter(Boolean));
+function coverage(r, have) {
+  const lines = r?.ingredients || [];
+  const off = new Set();
+  lines.forEach((line,i)=>{ if(have.has(ingredientKey(line))) off.add(i); });
+  return { off, score:off.size / (lines.length || 1), missing:lines.filter((_,i)=>!off.has(i)) };
+}
+function pantryDialog() {
+  const initial = pantryText();
+  show(`${head(t('pantry'))}<p class="hint">${t('pantryHelp')}</p>
+    <textarea id="pantryInput" class="field" rows="3" dir="auto" placeholder="${t('pantryExample')}">${esc(initial)}</textarea>
+    <button class="btn" id="keepPantry">${t('save')}</button>
+    <div id="matches"></div>
+    ${WORKER ? `<button class="btn ghost" id="invent">${t('invent')}</button><p class="hint">${t('inventHelp')}</p>` : ''}`);
+  const field = $('#pantryInput'), results = $('#matches');
+  function draw() {
+    const have = pantryKeys(field.value);
+    const matches = S.recipes.map(r=>({r,...coverage(r,have)})).filter(x=>x.score)
+      .sort((a,b)=>b.score-a.score || a.missing.length-b.missing.length);
+    results.innerHTML = matches.map(({r,off,missing})=>`<button class="opt" data-match="${esc(r.id)}">
+      <span class="oe">${off.size}/${r.ingredients.length}</span><span><b dir="auto">${esc(r.title)}</b>
+      <small dir="auto">${missing.length ? t('missingFood')+' '+esc(missing.join(' · ')) : t('allFood')}</small></span>${ico('fwd')}</button>`).join('')
+      || (have.size ? `<p class="hint">${t('noMatch')}</p>` : '');
+    if ($('#invent')) $('#invent').disabled = !have.size;
+  }
+  field.oninput = draw;
+  draw();
+  sheet.onclick = async e => {
+    if (e.target.closest('[data-x="close"]')) return close();
+    const text = field.value.trim();
+    if (e.target.id === 'keepPantry') {
+      if (pantryText() !== initial && !confirm(t('changedFood'))) return;
+      store.put('meta',{id:'pantry',text});
+      close(); return toast(t('saved'));
+    }
+    const match = e.target.closest('[data-match]');
+    if (match) {
+      const r = recipe(match.dataset.match);
+      if (r) openRecipe(r.id,{serv:null,off:coverage(r,pantryKeys(text)).off});
+    }
+    if (e.target.id === 'invent' && text) {
+      const button = e.target;
+      button.disabled = true;
+      button.textContent = t('aiWorking');
+      try {
+        const d = await ai('idea',{text,lang:getLang()});
+        if (button.isConnected && dlg.open) editRecipe({title:d.title,ingredients:d.ingredients,steps:d.steps,category:d.category||'main',time:d.time,servings:d.servings});
+      } catch { if(button.isConnected) toast(t('aiFail')); }
+      finally { button.disabled=false; button.textContent=t('invent'); }
+    }
+  };
+}
+
+let familyBatch = [], familyTimer;
+const familyMode = () => localStorage.getItem('ut:family') || 'app';
+function familyNotice(items) {
+  if (familyMode()==='off') return;
+  familyBatch.push(...items);
+  clearTimeout(familyTimer);
+  familyTimer = setTimeout(async ()=>{
+    const current = familyBatch.filter(i=>S.items.some(x=>x.id===i.id && !x.done));
+    familyBatch = [];
+    if (!current.length || familyMode()==='off') return;
+    const body = t('familyNew')+' '+current.slice(0,4).map(itemName).join(', ')+(current.length>4?' …':'');
+    toast(body);
+    if (document.hidden && familyMode()==='system' && window.Notification?.permission==='granted') {
+      try {
+        const reg = await navigator.serviceWorker?.getRegistration();
+        if (reg) await reg.showNotification(t('app'),{body,tag:'family',icon:'icons/icon-192.png'});
+        else new Notification(t('app'),{body,tag:'family'});
+      } catch { /* The in-app alert remains available. */ }
+    }
+  },450);
+}
+function familyDialog() {
+  const options = ['off','app',...('Notification' in window && isSecureContext ? ['system'] : [])];
+  show(`${head(t('family'))}<p class="hint">${t('familyHelp')}</p>${options.map(mode=>`<button class="opt" data-alert="${mode}"><span>${t('alert_'+mode)}</span>${familyMode()===mode?ico('check'):''}</button>`).join('')}`);
+  sheet.onclick = async e=>{
+    if (e.target.closest('[data-x="close"]')) return close();
+    const mode = e.target.closest('[data-alert]')?.dataset.alert;
+    if (!mode) return;
+    if (mode==='system' && await Notification.requestPermission()!=='granted') return toast(t('denied'));
+    localStorage.setItem('ut:family',mode); close(); render();
+  };
+}
+
+function similarRecipe(r) {
+  return S.recipes.some(x=>x.id!==r.id && ((r.url && x.url===r.url) || (norm(x.title)===norm(r.title) && norm(r.title))));
+}
+let timerEnd = 0, timerHandle;
+function timerTick() {
+  const button = $('#runTimer');
+  const seconds = Math.ceil((timerEnd-Date.now())/1000);
+  if (timerEnd && seconds<=0) {
+    timerEnd=0;
+    clearInterval(timerHandle);
+    play('join'); vib(300); toast(t('timeUp'));
+  }
+  if (button) button.textContent = timerEnd ? Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+' ×' : '▶ '+t('timer');
+}
+function cookSteps(r, back) {
+  const parts=String(r.steps||'').split(/\n+|\s+(?=\d+[.)]\s)/).map(s=>s.replace(/^\s*\d+[.)]\s*/,'').trim()).filter(Boolean);
+  if (!parts.length) return toast(t('noSteps'));
+  let i=0;
+  show(`${head(esc(r.title))}<div class="card pad cookBox"><small id="stepCount"></small><p dir="auto" id="nowStep"></p>
+    <div class="row"><button id="prevStep" class="btn ghost">${ico('back')}</button><button id="nextStep" class="btn">${ico('fwd')}</button></div></div>
+    <label class="lb" for="minutes">${t('timer')} · ${t('min')}</label><div class="row"><input class="field" id="minutes" type="number" min="1" max="240" value="5"><button class="btn" id="runTimer"></button></div>`);
+  const draw=()=>{
+    $('#nowStep').textContent=parts[i];
+    $('#stepCount').textContent=(i+1)+' / '+parts.length;
+    $('#prevStep').disabled=!i;
+    $('#nextStep').disabled=i===parts.length-1;
+  };
+  sheet.onclick=e=>{
+    if(e.target.closest('[data-x="close"]')) return back();
+    if(e.target.closest('#prevStep')) i--;
+    if(e.target.closest('#nextStep')) i++;
+    if(e.target.closest('#runTimer')) {
+      clearInterval(timerHandle);
+      timerEnd=timerEnd?0:Date.now()+60000*Math.min(240,Math.max(1,+$('#minutes').value||1));
+      if (timerEnd) timerHandle=setInterval(timerTick,500);
+    }
+    draw(); timerTick();
+  };
+  draw(); timerTick();
+}
+
 function defaultStore(key, cat) {
-  if (prefMap.has(key)) { const s = prefMap.get(key); return storeMap.has(s) ? s : ''; }
+  if (prefMap.has(key)) { const s = prefMap.get(key); if (!s || storeMap.has(s)) return s || ''; }
+  const usual = usualShop(key);
+  if (usual) return usual;
   const d = ARAB_KEYS.has(key) ? 's-arab' : { orient: 's-arab', drogerie: 's-dm', haushalt: 's-dm', baby: 's-dm' }[cat] || 's-super';
   return storeMap.has(d) ? d : '';
 }
 /** Setzt einen Artikel auf die Liste. true = neu oder geändert, false = stand schon drauf. */
-function addEntry(key, name, qty = '') {
+function addEntry(key, name, qty = '', sid = '') {
   const ex = S.items.find(i => i.key === key);
   if (ex) {
+    if (sid) {
+      store.put('items',{...ex,store:sid,auto:false,done:false,qty:ex.done?qty:qty?mergeQty(ex.qty,qty):ex.qty});
+      return true;
+    }
     if (ex.done) { store.put('items', { ...ex, done: false, qty, note: '', t: Date.now() }); return true; }
     if (!qty) return false;
     store.put('items', { ...ex, qty: mergeQty(ex.qty, qty) }); return true;
@@ -209,16 +373,16 @@ function addEntry(key, name, qty = '') {
     store.put('custom', { id: key, de: isAr(name) ? '' : name, ar: isAr(name) ? name : '', cat: 'sonst', emoji: '🛒' });
     enrich(key, name);
   }
-  store.put('items', { id: uid(), key, name, qty, note: '', done: false, store: defaultStore(key, p?.cat || 'sonst'), auto: !prefMap.has(key), t: Date.now() });
+  store.put('items', { id: uid(), key, name, qty, note: '', done: false, store: sid || defaultStore(key, p?.cat || 'sonst'), auto: !sid && !prefMap.has(key), t: Date.now() });
   return true;
 }
 /** Freitext wie "2 kg Tomaten" oder "Milch, Eier, Brot". Gibt die Anzahl neuer Einträge zurück. */
 function addText(text) {
   let n = 0;
   for (const part of text.split(/[,،\n]+/)) {
-    const p = parseLine(part); const name = p.name.trim(); if (!name) continue;
+    const {text:line,sid}=shopPhrase(part); const p = parseLine(line); const name = p.name.trim(); if (!name) continue;
     const hit = allProducts.find(x => x.n.includes(norm(name)));
-    if (addEntry(hit ? hit.id : 'c:' + norm(name), hit ? pName(hit) : name, fmtQty(p.num, p.unit))) n++;
+    if (addEntry(hit ? hit.id : 'c:' + norm(name), hit ? pName(hit) : name, fmtQty(p.num, p.unit),sid)) n++;
   }
   return n;
 }
@@ -291,7 +455,11 @@ function suggest(off) {
   const c = planCfg(), recent = new Set();
   for (let k = 1; k <= c.gap; k++) { const q = planOf(off - k); [...q.slots, ...q.extra.map(e => e.r)].forEach(id => id && recent.add(id)); }
   // zuerst Rezepte, die in den letzten Wochen nicht dran waren; die anderen nur, wenn es sonst nicht reicht
-  const order = ids => [...shuffle(ids.filter(id => !recent.has(id))), ...shuffle(ids.filter(id => recent.has(id)))];
+  const have = pantryKeys(pantryText());
+  const rank = new Map(S.recipes.map(r=>[r.id,coverage(r,have).score*10+(r.fav?0.25:0)-(recent.has(r.id)?12:0)]));
+  const order = ids => shuffle(ids).sort((a,b)=>rank.get(b)-rank.get(a));
+  const old = planOf(off);
+  if ((old.slots.some(Boolean) || old.extra.some(x=>x.r)) && !confirm(t('replacePlan'))) return;
   const ofCat = cs => S.recipes.filter(r => cs.includes(rcatOf(r))).map(r => r.id);
   if (!ofCat(['main', 'soup', 'salad']).length) return toast(t('needRecipes'));
   // erst die Beilagen wählen, damit z. B. der einzige Salat nicht als Hauptgericht verbraucht wird
@@ -300,7 +468,7 @@ function suggest(off) {
   for (const k of c.add) if (!extra.some(e => e.c === k) && ofCat([k]).length) extra.push({ id: uid().slice(0, 8), c: k, r: null });
   extra = extra.map(e => {
     const pool = order(ofCat([e.c])).filter(id => !used.has(id));
-    const pick = pool.find(id => id !== e.r && !recent.has(id)) ?? pool.find(id => id !== e.r) ?? pool[0];
+    const pick = pool[0];
     if (!pick) return e;
     used.add(pick); return { ...e, r: pick };
   });
@@ -349,6 +517,174 @@ function suggHtml(text) {
   return search(allProducts, name, 8).map(p => `<button type="button" class="sg" data-sugg="${esc(p.id)}"><span>${p.emoji}</span>${esc(pName(p))}</button>`).join('');
 }
 
+const stars = () => new Set(S.meta.filter(m => m.id.startsWith('star:')).map(m => m.id.slice(5)));
+
+function manageStars() {
+  show(`${head(t('favs'))}<div id="shortcuts"></div><p class="hint">${t('starHint')}</p><input type="search" class="field" id="starSearch" placeholder="${t('searchProducts')}"><div id="starRows" class="card"></div>`);
+  const drawStars = () => {
+    $('#shortcuts').innerHTML = quickPicks();
+    const fav = stars(), q = $('#starSearch').value.trim();
+    const rows = q ? search(allProducts, q, 60) : [...allProducts].sort((a,b) => fav.has(b.id) - fav.has(a.id));
+    $('#starRows').innerHTML = rows.map(p => `<button class="hrow" data-star="${esc(p.id)}" aria-pressed="${fav.has(p.id)}"><span class="em">${p.emoji}</span><span class="nm" dir="auto">${esc(pName(p))}</span><span>${fav.has(p.id) ? '★' : '☆'}</span></button>`).join('');
+  };
+  sheetRefresh = sheet.oninput = drawStars;
+  sheet.onclick = e => {
+    if (e.target.closest('[data-x="close"]')) return close();
+    const quick = e.target.closest('[data-quick]');
+    if (quick) {
+      const p = prod(quick.dataset.quick);
+      if (p && addEntry(p.id, pName(p))) tick(true);
+      return;
+    }
+    const key = e.target.closest('[data-star]')?.dataset.star;
+    if (!key) return;
+    const id = 'star:' + key;
+    if (stars().has(key)) store.remove('meta', id);
+    else store.put('meta', { id });
+  };
+  drawStars();
+}
+
+function quickPicks() {
+  const fav = stars(), listed = new Set(S.items.map(i => i.key)), scores = new Map();
+  trips().slice(0, 12).forEach((trip, index) => {
+    for (const key of new Set(trip.items.map(i => i.key))) {
+      const score = scores.get(key) || { count: 0, weight: 0 };
+      score.count++;
+      score.weight += 12 - index;
+      scores.set(key, score);
+    }
+  });
+  const frequent = [...scores.keys()].filter(k => !fav.has(k) && scores.get(k).count >= 2)
+    .sort((a,b) => scores.get(b).weight - scores.get(a).weight);
+  const group = (title, keys, max) => {
+    const picks = keys.filter(k => !listed.has(k) && prod(k)).slice(0, max);
+    return picks.length ? `<div class="picks"><strong>${t(title)}</strong><div class="chips">${picks.map(k =>
+      `<button class="chip" data-quick="${esc(k)}">${prod(k).emoji} ${esc(pName(prod(k)))} ＋</button>`).join('')}</div></div>` : '';
+  };
+  return group('favs', [...fav], fav.size) + group('frequent', frequent, 5);
+}
+
+let voiceSession = null;
+const voiceDraft = () => $('#addInput')?.value || '';
+function voiceView() {
+  const box = $('#addForm'), input = $('#addInput');
+  if (!box || !input) return;
+  const session = voiceSession;
+  box.classList.toggle('recording', !!session);
+  box.querySelector('.inp').hidden = !!session;
+  box.querySelector('[type=submit]').disabled = !!session;
+  $('#voiceStrip').hidden = !session;
+  $('#voiceBtn').disabled = !!session?.waiting;
+  $('#voiceBtn').setAttribute('aria-label',t(session?'stopVoice':'voice'));
+  $('#voiceBtn').title = t(session?'stopVoice':'voice');
+  if (session) $('#voiceStatus').textContent = session.status;
+}
+function stopVoice(cancel = false) {
+  const s = voiceSession;
+  if (!s) return;
+  if (cancel) {
+    voiceSession = null;
+    s.control.abort();
+    s.rec?.abort?.();
+  }
+  clearTimeout(s.timer);
+  cancelAnimationFrame(s.frame);
+  if (s.rec?.state === 'recording') s.rec.stop();
+  else if (!cancel && s.browser && !s.waiting) s.rec?.stop();
+  s.stream?.getTracks().forEach(x=>x.stop());
+  s.audio?.close().catch(()=>{});
+  s.audio = null;
+  s.waiting = true;
+  s.status = t('processing');
+  voiceView();
+}
+function wave(s) {
+  const canvas = $('#voiceWave');
+  if (!canvas || voiceSession!==s || s.waiting) return;
+  const ctx=canvas.getContext('2d');
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.strokeStyle=getComputedStyle(canvas).color;
+  ctx.lineWidth=5; ctx.lineCap='round';
+  s.analyser.getByteTimeDomainData(s.samples);
+  for (let i=0;i<32;i++) {
+    let peak=0;
+    for (let k=0;k<16;k++) peak=Math.max(peak,Math.abs(s.samples[16*i+k]-128));
+    const h=Math.min(32,2+peak*1.6);
+    ctx.beginPath(); ctx.moveTo(5+i*10,36-h); ctx.lineTo(5+i*10,36+h); ctx.stroke();
+  }
+  s.frame=requestAnimationFrame(()=>wave(s));
+}
+async function dictate() {
+  if (voiceSession) return stopVoice();
+  const s = voiceSession = {prefix:voiceDraft(), waiting:true, control:new AbortController(),status:t('preparing')};
+  const signal=s.control.signal;
+  voiceView();
+  function finish(text) {
+    if (voiceSession!==s) return;
+    stopVoice(true);
+    const input=$('#addInput');
+    if (!input || !text?.trim()) return toast(t('voiceFail'));
+    input.value=[s.prefix.trim(),spokenList(text)].filter(Boolean).join(', ');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    input.focus();
+  }
+  try {
+    const cloud = WORKER && window.MediaRecorder && await fetch(WORKER+'health',{
+      headers:{'X-Household':code},cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(3500)])
+    }).then(r=>r.json()).then(d=>d.voice).catch(()=>false);
+    if(signal.aborted) return;
+    s.browser=!cloud;
+    const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(!cloud && !Recognition) return finish();
+    if (cloud && !localStorage.getItem('ut:voiceConsent') && !confirm(t('autoVoice'))) return stopVoice(true);
+    if (cloud) localStorage.setItem('ut:voiceConsent','1');
+    s.stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    if (signal.aborted || document.hidden) { if (!signal.aborted) stopVoice(true); s.stream.getTracks().forEach(x=>x.stop()); return; }
+    s.audio=new AudioContext();
+    s.analyser=s.audio.createAnalyser();
+    s.analyser.fftSize=512;
+    s.samples=new Uint8Array(512);
+    s.audio.createMediaStreamSource(s.stream).connect(s.analyser);
+    s.audio.resume().catch(()=>{});
+    s.waiting=false;
+    s.status=cloud?'Auto · DE / AR / EN':t('listen')+' '+getLang().toUpperCase();
+    if (cloud) {
+      const parts=[], rec=s.rec=new MediaRecorder(s.stream);
+      rec.ondataavailable=e=>parts.push(e.data);
+      rec.onerror=()=>finish();
+      rec.onstop=async()=>{
+        if(signal.aborted) return;
+        try {
+          const r=await fetch(WORKER+'dictate',{method:'POST',headers:{'X-Household':code},
+            body:new Blob(parts,{type:rec.mimeType}),signal:AbortSignal.any([signal,AbortSignal.timeout(20000)])});
+          finish(r.ok?(await r.json()).text:'');
+        } catch { finish(); }
+      };
+      rec.start();
+    } else {
+      const rec=s.rec=new Recognition();
+      rec.lang={de:'de-DE',ar:'ar-SA',en:'en-GB'}[getLang()];
+      rec.continuous=true; rec.interimResults=true;
+      rec.onresult=e=>{
+        if (signal.aborted) return;
+        s.text=Array.from(e.results,r=>r[0].transcript).join(', ');
+        s.status=s.text;
+        voiceView();
+      };
+      rec.onerror=()=>finish();
+      rec.onend=()=>finish(s.text);
+      rec.start();
+    }
+    voiceView();
+    wave(s);
+    s.timer=setTimeout(()=>{if(voiceSession===s)stopVoice();},30000);
+  } catch { finish(); }
+}
+addEventListener('pagehide',()=>stopVoice(true));
+document.addEventListener('visibilitychange',()=>{
+  if (document.hidden && voiceSession && !voiceSession.waiting) stopVoice(true);
+});
 function vList() {
   const open = S.items.filter(i => !i.done), done = S.items.filter(i => i.done).sort((a, b) => (b.u || 0) - (a.u || 0));
   const sts = stores();
@@ -377,15 +713,19 @@ function vList() {
     <button class="btn finish" id="finishTrip">${ico('check')}${t('finishTrip')}</button><p class="hint center small">${t('finishTripSub')}</p>` : '';
 
   const pct = S.items.length ? Math.round(done.length / S.items.length * 100) : 0;
-  const showOld = !S.meta.some(m => m.id === 'oldlist') && localStorage.getItem('ut:oldX') !== code;
-  const banner = showOld ? `<div class="banner"><span class="be">📋</span><span class="bt"><b>${t('oldTitle')}</b><small>${t('oldBanner', { n: OLD_LIST.length })}</small></span>
-    <button class="btn fit" id="oldOpen">${t('oldGo')}</button><button class="mini" id="oldX" aria-label="×">${ico('close')}</button></div>` : '';
-  const inst = !standalone() && innerWidth < 960 && localStorage.getItem('ut:instX') !== '1' && !showOld ? installRow().replace('</div>', `<button class="mini" id="installX" aria-label="×">${ico('close')}</button></div>`) : '';
+  const inst = !standalone() && innerWidth < 960 && localStorage.getItem('ut:instX') !== '1' ? installRow().replace('</div>', `<button class="mini" id="installX" aria-label="×">${ico('close')}</button></div>`) : '';
   const hint = open.length && localStorage.getItem('ut:hint') !== '1' ? `<p class="tip" id="tipX">${t('gestureTip')}<button class="mini">${ico('close')}</button></p>` : '';
-  return `<header class="top"><div><h1>${t('list')}</h1><p class="sub">${netLine(open.length)}</p>${S.items.length ? `<div class="prog"><i style="width:${pct}%"></i></div>` : ''}</div></header>${banner}${inst}
-  <form class="add" id="addForm" autocomplete="off"><label class="inp">${ico('plus')}<input id="addInput" dir="auto" placeholder="${t('addPh')}" enterkeyhint="done"></label>
-    <button type="button" class="catBtn" id="openCatalog">${ico('grid')}<span>${t('catalog')}</span></button></form>
-  <div class="sugg" id="sugg"></div>${chips}${hint}${body}${doneHtml}`;
+  return `<header class="top listTop"><div><h1>${t('list')}</h1><p class="sub">${netLine(open.length)}</p>${S.items.length ? `<div class="prog"><i style="width:${pct}%"></i></div>` : ''}</div>  <div class="shopTools"><button type="button" id="openCatalog" aria-label="${t('catalog')}" title="${t('catalog')}">${ico('grid')}</button>
+    <button id="starsBtn" aria-label="${t('favs')}" title="${t('favs')}">${ico('heart')}</button>
+    <button id="pastBtn" aria-label="${t('history')}" title="${t('history')}">${ico('clock')}</button>
+  </div>
+</header>
+  <form class="add" id="addForm" autocomplete="off"><label class="inp"><input id="addInput" dir="auto" placeholder="${t('addPh')}" enterkeyhint="done"></label>
+    <div id="voiceStrip" hidden><button type="button" id="cancelVoice" aria-label="${t('cancelVoice')}">×</button><div><canvas id="voiceWave" width="320" height="72"></canvas><small id="voiceStatus" role="status"></small></div></div>
+    <button type="button" class="catBtn" id="voiceBtn" aria-label="${t('voice')}" title="${t('voice')}"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg></button>
+    <button type="submit" class="catBtn" aria-label="${t('add')}">${ico('plus')}</button></form>
+  <div class="sugg" id="sugg"></div>
+${chips}${hint}${body}${doneHtml}${inst}`;
 }
 
 /* ---------- Ansicht: Rezepte ---------- */
@@ -402,9 +742,10 @@ function vRecipes() {
   const cnt = c => c === 'all' ? S.recipes.length : S.recipes.filter(r => rcatOf(r) === c).length;
   const hasDemo = S.recipes.some(r => r.demo);
   return `<header class="top"><div><h1>${t('recipes')}</h1><p class="sub">${S.recipes.length || ''}</p></div><button class="round acc" id="newRecipe" aria-label="${t('newRecipe')}">${ico('plus')}</button></header>
+  ${!S.recipes.length ? `<button id="pantryBtn" class="btn ghost">${t('pantry')}</button>` : ''}
   ${S.recipes.length ? `<div class="rTools"><label class="inp search">${ico('search')}<input id="rSearch" type="search" dir="auto" value="${esc(S.q)}" placeholder="${t('searchRecipes')}"><kbd class="kb">/</kbd></label>
     <select class="field sortSel" id="rSort" aria-label="${t('sort')}">${['az', 'new', 'fast'].map(k => `<option value="${k}" ${sort === k ? 'selected' : ''}>${t('sort_' + k)}</option>`).join('')}</select></div>
-  <div class="chips"><button class="chip ${S.fav ? 'on' : ''}" id="favF" style="--c:#c0392b">${ico('heart')}${t('favs')}</button>
+  <div class="chips"><button id="pantryBtn" class="chip">${ico('spark')}${t('pantry')}</button><button class="chip ${S.fav ? 'on' : ''}" id="favF" style="--c:#c0392b">${ico('heart')}${t('favs')}</button>
     ${RCATS.map(([c, e]) => (c === 'all' || cnt(c) ? `<button class="chip ${S.rcat === c ? 'on' : ''}" data-rcat="${c}"><span>${e}</span>${t('rc_' + c)}<i>${cnt(c)}</i></button>` : '')).join('')}</div>` : ''}
   <div class="rgrid">${list.map(r => `<article class="rcard" data-open="${r.id}"><div class="${picCls(r)}">${esc(r.emoji || '🍽️')}${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy" decoding="async">` : ''}</div>
     <button class="fav ${r.fav ? 'on' : ''}" data-fav="${r.id}" aria-label="${t('favs')}">${ico('heart')}</button>
@@ -421,9 +762,10 @@ function slotHtml(r, tag, attr) {
     : `<button class="slot none" ${attr}><div class="pic">${ico('plus')}</div><div class="tx"><span class="tag">${tag}</span><b>${t('pickDish')}</b></div></button>`;
 }
 function vPlan() {
-  const off = S.week, p = planOf(off), agg = aggregate(p);
+  const off = S.week, p = planOf(off), agg = aggregate(p), have = pantryKeys(pantryText());
   return `<header class="top"><div><h1>${t('plan')}</h1><p class="sub">${weekLabel(off)}${off === 0 ? ' · ' + t('thisWeek') : ''}</p></div>
     <div class="nav2"><button class="round" id="wPrev" aria-label="‹">${ico('back')}</button><button class="round" id="wNext" aria-label="›">${ico('fwd')}</button></div></header>
+  <button id="pantryBtn" class="chip">${ico('spark')}${t('pantry')}</button>
   <div class="planCols"><div>
   <section class="grp"><h3><span class="ge">${rEmoji('main')}</span>${t('mains')}<small>${p.slots.filter(recipe).length}/${p.slots.length}</small></h3>
     <div class="slots">${p.slots.map((id, i) => slotHtml(recipe(id), `${t('c_main')} · ${slotLabel(i, p.slots.length)}`, `data-pick="m${i}"`)).join('')}</div></section>
@@ -433,6 +775,7 @@ function vPlan() {
   <button class="btn ghost" id="suggest">${ico('shuffle')}${t('suggest')}</button></div>
   <section class="grp"><h3>${t('weekShop')}<small>${agg.length || ''}</small></h3>
   ${agg.length ? `<div class="card pad">${agg.map(a => `<div class="ing"><span dir="auto">${esc(a.name)}</span><span dir="auto">${esc(fmtQty(a.num, a.unit))}</span></div>`).join('')}</div>
+    ${have.size ? `<label class="hint"><input type="checkbox" id="skipFood" ${S.skipFood?'checked':''}> ${t('planFood')}</label>` : ''}
     <button class="btn" id="planToList">${ico('bag')}${t('toList')}</button>` : `<p class="hint">${t('planEmpty')}</p>`}</section></div>`;
 }
 
@@ -450,7 +793,6 @@ document.addEventListener('toggle', e => { if (e.target.id === 'hhBox') S.hh = e
 /* ---------- Ansicht: Einstellungen ---------- */
 function vMore() {
   const hasDemo = S.recipes.some(r => r.demo), L = getLang(), cfg = planCfg();
-  const ai = !WORKER ? t('aiOff') : S.ai == null ? t('aiCheck') : S.ai === true ? t('aiOk') : S.ai === false ? t('aiOff') : t('aiErr');
   return `<header class="top"><div><h1>${t('more')}</h1></div></header>
   ${installRow()}
   <section class="grp"><h3>${t('appearance')}</h3><div class="card set">
@@ -473,10 +815,11 @@ function vMore() {
   <section class="grp"><h3>${t('moreSet')}</h3><div class="card menu">
     <button id="manageStores">${ico('store')}<span>${t('manageStores')}<small>${t('nStores', { n: S.stores.length })}</small></span>${ico('fwd')}</button>
     <button id="demoBtn">${ico('spark')}<span>${hasDemo ? t('removeDemo') : t('loadDemo')}<small>${t('demoSub')}</small></span></button>
-    <button id="aiOpen">${ico('globe')}<span>${t('ai')}<small>${gkey() ? t('ownKeySet') + ' · ' : ''}${ai}</small></span><i class="dot ${S.ai === true ? 'on' : S.ai == null ? '' : 'off'}"></i>${ico('fwd')}</button>
+    <button id="familyBtn">${ico('bell')}<span>${t('family')}<small>${t('alert_'+familyMode())}</small></span>${ico('fwd')}</button>
     <button id="fxBtn">${ico('bell')}<span>${t('snd')}<small>${sndSummary()}</small></span>${ico('fwd')}</button>
+    <button id="backupBtn">${ico('book')}<span>${t('backup')}</span>${ico('fwd')}</button>
     <button id="histBtn">${ico('clock')}<span>${t('history')}<small>${trips().length ? `${trips().length} × 🧾` : t('noHistory')}</small></span>${ico('fwd')}</button>
-  </div></section>`;
+  </div></section><p class="hint center">Unser Tisch · v24</p>`;
 }
 
 /* ---------- Render ---------- */
@@ -491,6 +834,7 @@ function fixDir(root = document) {
 const bidi = el => { if (el.value.trim()) el.dir = 'auto'; else el.removeAttribute('dir'); };
 document.addEventListener('input', e => { if (e.target.dataset?.bidi) bidi(e.target); }, true);
 function render() {
+  if (voiceSession && S.tab!=='list') stopVoice(true);
   const act = document.activeElement, keep = act?.id && ['addInput', 'rSearch', 'mJoin'].includes(act.id) ? act.id : null;
   const sel = keep ? [act.selectionStart, act.selectionEnd] : null;
   const vals = { addInput: $('#addInput')?.value, mJoin: $('#mJoin')?.value };
@@ -498,6 +842,7 @@ function render() {
   const open = S.items.filter(i => !i.done).length;
   $('#tabs').innerHTML = `<div class="brand"><img src="icons/icon.svg" alt=""><b>${t('app')}</b></div>` + TABS.map(([k, l, i]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${ico(i)}<span>${t(l)}</span>${k === 'list' && open ? `<i>${open}</i>` : ''}</button>`).join('');
   for (const [k, v] of Object.entries(vals)) if (v && $('#' + k)) $('#' + k).value = v;
+  if (voiceSession) voiceView();
   if ($('#addInput')?.value) $('#sugg').innerHTML = suggHtml($('#addInput').value);
   if (keep && $('#' + keep)) { const el = $('#' + keep); el.focus(); try { el.setSelectionRange(...sel); } catch {} }
   sheetRefresh?.();
@@ -508,6 +853,7 @@ function render() {
 /* ---------- Sheets (Dialog) ---------- */
 const dlg = $('#dlg'), sheet = $('#sheet');
 function show(html, cls = '') {
+  if (voiceSession) stopVoice(true);
   sheet.onclick = sheet.oninput = sheet.onchange = null; sheetRefresh = null; sheetCleanup?.(); sheetCleanup = null;
   dlg.className = cls; sheet.innerHTML = html; sheet.scrollTop = 0; fixDir(sheet);
   if (!dlg.open) { dlg.showModal(); history.pushState({ sheet: 1 }, ''); }
@@ -520,7 +866,7 @@ const head = (title, sub = '') => `<div class="sh"><div><h2 dir="auto">${title}<
 
 /* Katalog */
 function openCatalog() {
-  const st = { cat: S.prefs.length ? 'mine' : 'all', q: '', assign: false, target: stores()[0]?.id || '' };
+  const st = { cat: (prefMap.size || customMap.size) ? 'mine' : 'all', q: '', assign: false, target: stores()[0]?.id || '' };
   show(`<div class="cHead"><button class="round" data-x="close" aria-label="‹">${ico('back')}</button><label class="inp search">${ico('search')}<input id="cSearch" type="search" dir="auto" placeholder="${t('searchProducts')}" autocomplete="off"></label>
     <button class="round" id="cAssign" data-x="assign" aria-label="${t('assign')}" title="${t('assign')}">${ico('store')}</button></div>
     <div class="assignBar hidden" id="cAssignBar"></div>
@@ -662,6 +1008,7 @@ function openRecipe(id, st = { serv: null, off: new Set() }) {
     ${lines.length ? `<div class="card">${lines.map((p, i) => `<button class="ing2 ${st.off.has(i) ? '' : 'sel'}" data-i="${i}"><span class="chk">${ico('check')}</span><span class="nm"><b dir="auto">${esc(p.name)}</b></span><span class="q" dir="auto">${esc(fmtQty(f === 1 ? p.num : niceNum(p.num == null ? null : p.num * f, p.unit), p.unit))}</span></button>`).join('')}</div>
       <button class="btn" data-x="tolist" ${n ? '' : 'disabled'}>${ico('bag')}${t('toListN', { n })}</button>` : `<p class="hint">${t('noIngredients')}</p>`}</div>
     <div class="rc2"><div class="secHead"><h3>${t('steps')}</h3></div>
+    ${r.steps ? `<button class="btn ghost" data-x="cook">${ico('clock')}${t('cook')}</button>` : ''}
     <div class="steps" dir="auto">${stepsHtml(r.steps)}</div></div></div>
     ${r.url ? `<a class="linkBtn" href="${esc(r.url)}" target="_blank" rel="noopener">${ico('link')}${t('original_link')}</a>` : ''}
     <div class="row three"><button class="btn ghost" data-x="edit">${ico('edit')}${t('edit')}</button>${WORKER ? `<button class="btn ghost" data-x="tr">${ico('globe')}${t('translate')}</button>` : ''}<button class="btn ghost danger" data-x="del">${ico('trash')}${t('del')}</button></div></div>`, 'full recipe');
@@ -670,6 +1017,7 @@ function openRecipe(id, st = { serv: null, off: new Set() }) {
     if (ing) { const i = +ing.dataset.i; st.off.has(i) ? st.off.delete(i) : st.off.add(i); const y = sheet.scrollTop; openRecipe(id, st); sheet.scrollTop = y; return; }
     const x = e.target.closest('[data-x]')?.dataset.x; if (!x) return;
     if (x === 'close') close();
+    else if (x === 'cook') cookSteps(r,()=>openRecipe(id,st));
     else if (x === 's-' || x === 's+') { st.serv = Math.max(1, serv + (x === 's+' ? 1 : -1)); const y = sheet.scrollTop; openRecipe(id, st); sheet.scrollTop = y; }
     else if (x === 'fav') { store.put('recipes', { ...r, fav: !r.fav }); const y = sheet.scrollTop; openRecipe(id, st); sheet.scrollTop = y; }
     else if (x === 'tolist') { const k = addIngredients((r.ingredients || []).filter((_, i) => !st.off.has(i)), f); close(); toast(t('added', { n: k })); }
@@ -750,7 +1098,7 @@ async function ai(path, body, query = '') {
     r = await fetch(WORKER + path + query, body ? { method: 'POST', headers: aiHeaders(true), body: JSON.stringify(body), signal: AbortSignal.timeout(120000) } : { headers: aiHeaders(false), signal: AbortSignal.timeout(120000) });
   } catch { throw new Error(t('aiErr')); }
   const d = await r.json().catch(() => ({ error: 'HTTP ' + r.status }));
-  if (!r.ok || d.error) throw new Error(d.error || 'HTTP ' + r.status);
+  if (!r.ok || d.error) throw new Error(t("recipeRetry"));
   return d;
 }
 const busy = msg => show(`<div class="busy"><div class="spin"></div><b>${msg}</b></div>`);
@@ -763,8 +1111,10 @@ function translateRecipe(r) {
     busy(t('translating'));
     try {
       const d = await ai('text', { lang: lg, text: JSON.stringify({ title: r.title, ingredients: r.ingredients, steps: r.steps, time: r.time, servings: r.servings }) });
-      store.put('recipes', { ...r, title: d.title || r.title, ingredients: d.ingredients?.length ? d.ingredients : r.ingredients, steps: d.steps || r.steps });
+      const copyId = uid();
+      store.put('recipes', { ...r, id:copyId, demo:false, t:Date.now(), title: d.title || r.title, ingredients: d.ingredients?.length ? d.ingredients : r.ingredients, steps: d.steps || r.steps });
       toast(t('translated'));
+      if (dlg.open) return openRecipe(copyId);
     } catch (err) { toast(`${t('aiFail')}: ${err.message}`); }
     if (dlg.open) openRecipe(r.id);
   };
@@ -842,6 +1192,7 @@ function bulkSheet() {
         j.st = 'run'; upd(j);
         try {
           const d = await ai('', null, `?url=${encodeURIComponent(j.u)}&lang=${lg}`);
+          if (similarRecipe({title:d.title,url:d.url||j.u})) { j.st='skip'; upd(j); continue; }
           store.put('recipes', { id: uid(), title: d.title, ingredients: d.ingredients || [], steps: d.steps || '', time: d.time || 0, servings: d.servings || 0,
             category: RCATS.some(c => c[0] === d.category) ? d.category : 'main', emoji: d.emoji || '🍽️', image: d.image || '', url: d.url || j.u, fav: false, t: Date.now() });
           j.st = 'ok'; j.msg = d.title;
@@ -874,6 +1225,7 @@ function editRecipe(r = {}) {
     const rec = { ...r, id: r.id || uid(), title, emoji: $('#eEmoji').value.trim() || '🍽️', category: $('#eCat').value, url: $('#eUrl').value.trim(), image: $('#eImg').value.trim(),
       time: +$('#eTime').value || 0, servings: +$('#eServ').value || 0, fav: !!r.fav, t: r.t || Date.now(),
       ingredients: $('#eIng').value.split('\n').map(s => s.trim()).filter(Boolean), steps: $('#eSteps').value.trim() };
+    if (!r.id && similarRecipe(rec) && !confirm(t('duplicate'))) return;
     store.put('recipes', rec); openRecipe(rec.id);
   };
 }
@@ -934,10 +1286,20 @@ function openHistory(openId) {
   const ts = trips(), loc = getLang() === 'de' ? 'de-DE' : getLang() === 'ar' ? 'ar-u-nu-latn' : 'en-GB';
   const date = ms => new Date(ms).toLocaleDateString(loc, { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + new Date(ms).toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' });
   show(`${head(t('history'))}${ts.length ? ts.map((m, i) => `<details class="trip" ${m.id === openId || (!openId && !i) ? 'open' : ''}><summary><span class="oe sm">🧾</span><span><b>${date(m.t)}</b><small>${t('nItems', { n: m.items.length })}</small></span></summary>
+    <button class="btn ghost" data-repeat="${m.id}">${t('repeatTrip')}</button>
     <div class="card">${m.items.map((x, j) => { const p = prod(x.key); return `<button class="hrow" data-again="${m.id}:${j}"><span class="em">${p?.emoji || '🛒'}</span><span class="nm"><b dir="auto">${esc(p ? pName(p) : x.name)}</b>${x.qty ? `<small dir="auto">${esc(x.qty)}</small>` : ''}</span><span class="plus">${ico('plus')}</span></button>`; }).join('')}</div></details>`).join('')
     : `<div class="empty small"><div class="art">🧾</div><b>${t('noHistory')}</b></div>`}`);
   sheet.onclick = e => {
     if (e.target.closest('[data-x="close"]')) return close();
+    const repeat = e.target.closest('[data-repeat]');
+    if (repeat) {
+      const trip = trips().find(m => m.id === repeat.dataset.repeat);
+      let n = 0;
+      for (const x of trip?.items || []) {
+        if (!S.items.some(i => i.key === x.key) && addEntry(x.key, x.name, x.qty)) n++;
+      }
+      return toast(n ? t('added', { n }) : t('onList'));
+    }
     const a = e.target.closest('[data-again]'); if (!a) return;
     const [mid, j] = a.dataset.again.split(':'), x = S.meta.find(m => m.id === mid)?.items[+j]; if (!x) return;
     if (addEntry(x.key, x.name, x.qty)) { tick(true); a.classList.add('on'); toast(t('added', { n: 1 })); } else toast(t('onList'));
@@ -1028,21 +1390,23 @@ async function openScanner() {
   };
   loop();
 }
-async function checkAI() {
-  if (!WORKER || S.ai != null) return;
-  try { const d = await (await fetch(WORKER + 'health', { signal: AbortSignal.timeout(8000) })).json(); S.ai = !!d.ai; } catch { S.ai = 'err'; }
-  if (S.tab === 'more') render();
-}
-
 /* ---------- Ereignisse ---------- */
 document.addEventListener('click', async e => {
   const el = e.target;
   const tab = el.closest('#tabs [data-tab]');
-  if (tab) { S.tab = tab.dataset.tab; scrollTo(0, 0); render(); if (S.tab === 'more') checkAI(); return; }
+  if (tab) { S.tab = tab.dataset.tab; scrollTo(0, 0); render(); return; }
   if (Date.now() - suppressClick < 450) return;
   if (dlg.open) return;
+  if (el.closest('#cancelVoice')) return stopVoice(true);
+  if (el.closest('#pantryBtn')) return pantryDialog();
+  if (el.closest('#familyBtn')) return familyDialog();
+  if (el.closest('#starsBtn')) return manageStars();
+  if (el.closest('#voiceBtn')) return dictate();
+  if (el.closest('#pastBtn')) return openHistory();
+  if (el.closest('#backupBtn')) return backupDialog();
   const sg = el.closest('[data-sugg]');
   if (sg) { const inp = $('#addInput'), parts = inp.value.split(/[,،]/), last = parseLine(parts.pop());
+    if (parts.some(x=>x.trim())) addText(parts.join(','));
     if (!addEntry(sg.dataset.sugg, pName(prod(sg.dataset.sugg)), fmtQty(last.num, last.unit))) toast(t('onList'));
     inp.value = ''; $('#sugg').innerHTML = ''; inp.focus(); return; }
   const sf = el.closest('[data-sf]'); if (sf) { S.storeF = sf.dataset.sf; return render(); }
@@ -1067,13 +1431,11 @@ document.addEventListener('click', async e => {
   const cn = el.closest('[data-cfgn]'); if (cn) { setPlanCfg({ n: Math.min(7, Math.max(1, planCfg().n + +cn.dataset.cfgn)) }); return render(); }
   const gp = el.closest('[data-gap]'); if (gp) { setPlanCfg({ gap: +gp.dataset.gap }); return render(); }
   const pa = el.closest('[data-padd]'); if (pa) { const a = planCfg().add, c = pa.dataset.padd; setPlanCfg({ add: a.includes(c) ? a.filter(x => x !== c) : [...a, c] }); return render(); }
+  if (el.id === 'skipFood') { S.skipFood=el.checked; return; }
   const id = el.closest('[id]')?.id;
   if (id === 'openCatalog' || id === 'openCatalog2') openCatalog();
   else if (id === 'manageStores') openStores();
-  else if (id === 'oldOpen') openImport();
-  else if (id === 'oldX') { localStorage.setItem('ut:oldX', code); render(); }
   else if (id === 'tipX') { localStorage.setItem('ut:hint', '1'); render(); }
-  else if (id === 'aiOpen') openAI();
   else if (id === 'fxBtn') openSounds();
   else if (id === 'histBtn') openHistory();
   else if (id === 'installBtn') doInstall();
@@ -1084,7 +1446,7 @@ document.addEventListener('click', async e => {
   else if (id === 'demoBtn') toggleDemo();
   else if (id === 'suggest') suggest(S.week);
   else if (id === 'wPrev') { S.week--; render(); } else if (id === 'wNext') { S.week++; render(); }
-  else if (id === 'planToList') { const n = addIngredients(aggregate(planOf(S.week)).map(a => `${fmtQty(a.num, a.unit)} ${a.name}`.trim())); toast(t('added', { n })); }
+  else if (id === 'planToList') { const have=pantryKeys(pantryText()); const n = addIngredients(aggregate(planOf(S.week)).filter(a=>!S.skipFood||!have.has(ingredientKey(a.name))).map(a => `${fmtQty(a.num, a.unit)} ${a.name}`.trim())); toast(t('added', { n })); }
   else if (id === 'mScan') openScanner();
   else if (id === 'mShare') {
     const link = inviteLink();
@@ -1101,6 +1463,7 @@ document.addEventListener('click', e => {
 document.addEventListener('submit', e => {
   if (e.target.id !== 'addForm') return;
   e.preventDefault();
+  if (voiceSession) return;
   const i = $('#addInput'), v = i.value.trim(); if (!v) return;
   if (!addText(v)) toast(t('onList'));
   i.value = ''; $('#sugg').innerHTML = ''; i.focus();
@@ -1115,7 +1478,7 @@ document.addEventListener('keydown', e => {
   if (dlg.open || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
   if (e.key === '/') { const el = $('#addInput') || $('#rSearch'); if (el) { e.preventDefault(); el.focus(); } }
   else if (e.key === 'n' && S.tab === 'recipes') { e.preventDefault(); newRecipe(); }
-  else if (/^[1-4]$/.test(e.key)) { S.tab = TABS[+e.key - 1][0]; render(); if (S.tab === 'more') checkAI(); }
+  else if (/^[1-4]$/.test(e.key)) { S.tab = TABS[+e.key - 1][0]; render(); }
 });
 document.addEventListener('toggle', e => { if (e.target.id === 'doneBox') S.doneOpen = e.target.open; }, true);
 
@@ -1146,60 +1509,6 @@ function retryEnrich() {
   if (enrichedOnce || !store?.net.synced) return;
   enrichedOnce = true;
   for (const c of customMap.values()) if (!c.ai && (!c.de || !c.ar)) enrich(c.id, c.de || c.ar);
-}
-
-/* ---------- Frühere Liste übernehmen ---------- */
-function importOld(onList) {
-  const SID = { a: 's-arab', s: 's-super', d: 's-dm' };
-  let n = 0;
-  for (const e of OLD_LIST) {
-    const p = PRODUCTS.find(x => x.de === e.de), key = p ? p.id : 'c:' + norm(e.de);
-    if (!p && !customMap.has(key)) store.put('custom', { id: key, de: e.de, ar: e.ar, cat: e.cat, emoji: e.emoji, ai: 1 });
-    if (!prefMap.has(key)) store.put('prefs', { id: key, store: storeMap.has(SID[e.s]) ? SID[e.s] : '' });
-    if ((onList || e.open) && addEntry(key, p ? pName(p) : e.de)) n++;
-  }
-  store.put('meta', { id: 'oldlist', t: Date.now() });
-  return n;
-}
-function openImport() {
-  const cnt = k => OLD_LIST.filter(e => e.s === k).length;
-  const row = (sid, k) => { const s = storeMap.get(sid); return s ? `<div class="ing"><span>${s.emoji} ${esc(storeName(s))}</span><span>${cnt(k)}</span></div>` : ''; };
-  show(`${head(t('oldTitle'))}<p class="hint">${t('oldSub', { n: OLD_LIST.length })}</p>
-    <div class="card pad">${row('s-arab', 'a')}${row('s-super', 's')}${row('s-dm', 'd')}</div>
-    <button class="opt" data-x="list"><span class="oe">🛒</span><span><b>${t('oldToList')}</b><small>${t('oldToListSub')}</small></span>${ico('fwd')}</button>
-    <button class="opt" data-x="known"><span class="oe">⭐</span><span><b>${t('oldKnown')}</b><small>${t('oldKnownSub')}</small></span>${ico('fwd')}</button>`);
-  sheet.onclick = e => {
-    const x = e.target.closest('[data-x]')?.dataset.x; if (!x) return;
-    if (x === 'close') return close();
-    const n = importOld(x === 'list'); close();
-    toast(x === 'list' ? t('added', { n }) : t('oldDone', { n: OLD_LIST.length }));
-  };
-}
-
-/* ---------- KI-Einstellungen ---------- */
-function openAI(result = '') {
-  const srv = !WORKER ? t('aiOff') : S.ai === true ? t('aiOk') : S.ai === false ? t('aiOff') : S.ai == null ? t('aiCheck') : t('aiErr');
-  show(`${head(t('ai'))}<p class="hint">${t('aiInfo')}</p>
-    <div class="card menu"><div class="mrow">${ico('globe')}<span>${t('aiServer')}<small>${srv}</small></span><i class="dot ${S.ai === true ? 'on' : 'off'}"></i></div></div>
-    <label class="lb">${t('ownKey')}</label>
-    <input class="field" id="gKey" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="AIza…" value="${esc(gkey())}">
-    <p class="hint">${t('ownKeyHint')} <a class="a" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a></p>
-    ${result}
-    <div class="row"><button class="btn ghost" data-x="save">${t('save')}</button><button class="btn" data-x="test">${ico('spark')}${t('aiTest')}</button></div>`);
-  const save = () => { const v = $('#gKey').value.trim(); v ? localStorage.setItem('ut:gkey', v) : localStorage.removeItem('ut:gkey'); };
-  sheet.onclick = async e => {
-    const x = e.target.closest('[data-x]')?.dataset.x; if (!x) return;
-    if (x === 'close') return close();
-    save();
-    if (x === 'save') { toast(t('saved')); return close(); }
-    busy(t('aiTesting'));
-    const t0 = Date.now();
-    try {
-      const d = await ai('items', { names: ['Milch', 'خبز'] });
-      const sec = ((Date.now() - t0) / 1000).toFixed(1);
-      openAI(`<div class="ok"><b>✓ ${t('aiWorks')} (${sec} s)</b><span>${(d.items || []).map(i => `${esc(i.de)} ⇄ ${esc(i.ar)}`).join(' · ')}</span></div>`);
-    } catch (err) { if (dlg.open) openAI(`<div class="err"><b>${t('aiFail')}</b><span dir="auto">${esc(err.message)}</span></div>`); }
-  };
 }
 
 /* ---------- Gesten: Wischen = Löschen, lange drücken + ziehen = anderer Markt ---------- */
@@ -1299,7 +1608,7 @@ document.addEventListener('contextmenu', e => { if (e.target.closest('#app .it, 
   code = localStorage.getItem('ut:code') || localStorage.getItem('unsertisch:code');
   if (!code) code = newCode();
   localStorage.setItem('ut:code', code);
-  store = createStore(code, WORKER, data => { Object.assign(S, data); derive(); seed(); migrate(); retryEnrich(); schedule(); }, net => { S.net = net; schedule(); });
+  store = createStore(code, WORKER, data => { Object.assign(S, data); derive(); seed(); migrate(); retryEnrich(); schedule(); }, net => { S.net = net; schedule(); },familyNotice);
   render();
   if (sharedR) setTimeout(() => openShared(sharedR), 300);
   const qs = new URLSearchParams(location.search), inUrl = (qs.get('url') || qs.get('text') || qs.get('title') || '').match(/https?:\/\/\S+/)?.[0];
@@ -1308,3 +1617,86 @@ document.addEventListener('contextmenu', e => { if (e.target.closest('#app .it, 
   if (sessionStorage.getItem('ut:joined')) { sessionStorage.removeItem('ut:joined'); setTimeout(() => toast(t('joined', { code: fmtCode(code) })), 400); }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
+
+// Export only catalogue data and recipes, never household codes or credentials.
+const backupFields = {
+  stores: 'id std name emoji color order',
+  custom: 'id de en ar cat emoji ai',
+  prefs: 'id store',
+  recipes: 'id title ingredients steps category emoji time servings fav image url t',
+  meta: 'id'
+};
+function backupRows(data) {
+  const rows = [];
+  if (data.format !== 'UnserTisch/1') throw Error();
+  for (const [col, fields] of Object.entries(backupFields)) {
+    const seen = new Set();
+    if (!Array.isArray(data[col])) throw Error();
+    for (const row of data[col]) {
+      const doc = {};
+      for (const field of fields.split(' ')) {
+        const value = row[field];
+        if (value == null) continue;
+        const valid = field === 'ingredients' ? Array.isArray(value) && value.every(x => typeof x === 'string')
+          : ['color','order','time','servings','t','ai'].includes(field) ? Number.isFinite(value)
+          : field === 'fav' ? typeof value === 'boolean' : typeof value === 'string';
+        if (!valid) throw Error();
+        doc[field] = value;
+      }
+      const { id } = doc;
+      if (!id || seen.has(id) || id in Object.prototype || /[<>"'&]/.test(doc.emoji || '')) throw Error();
+      seen.add(id);
+      if (['stores','recipes'].includes(col) && !/^[\w-]+$/.test(id)) throw Error();
+      if (col === 'meta' && !id.startsWith('star:')) throw Error();
+      if (col === 'custom' && (!id.startsWith('c:') || !(doc.de || doc.ar || doc.en))) throw Error();
+      if (doc.std && !STD.some(s => s.std === doc.std)) throw Error();
+      if (doc.cat && !Object.hasOwn(CAT, doc.cat)) throw Error();
+      if (col === 'recipes') {
+        if (!doc.title || !doc.ingredients) throw Error();
+        doc.category = Object.hasOwn(LEGACY_RCAT, doc.category) ? LEGACY_RCAT[doc.category]
+          : RCATS.some(([k]) => k === doc.category) ? doc.category : 'main';
+        for (const link of [doc.url, doc.image]) {
+          if (link && !/^https?:\/\/[^\s<>"']+$/i.test(link)) throw Error();
+        }
+      }
+      rows.push([col, doc]);
+    }
+  }
+  return rows;
+}
+
+function backupDialog() {
+  show(`${head(t('backup'))}<p class="hint">${t('backupHint')}</p>
+    <button class="btn" id="downloadBackup">${t('downloadFile')}</button>
+    <button class="btn ghost" id="readBackup">${t('readFile')}</button>
+    <input type="file" id="backupFile" accept=".json,application/json" hidden>`);
+  const fileInput = $('#backupFile');
+  sheet.onclick = e => {
+    if (e.target.closest('[data-x="close"]')) return close();
+    if (e.target.id === 'readBackup') fileInput.click();
+    if (e.target.id !== 'downloadBackup') return;
+    const data = { format: 'UnserTisch/1', stores: S.stores, custom: S.custom, prefs: S.prefs,
+      recipes: S.recipes.filter(r => !r.demo).map(r => ({ ...r, category: rcatOf(r), ingredients: r.ingredients || [] })), meta: S.meta.filter(m => m.id.startsWith('star:')) };
+    try { backupRows(data); } catch { return toast(t('invalidFile')); }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    a.download = 'Unser-Tisch-' + new Date().toISOString().slice(0,10) + '.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  };
+  fileInput.onchange = async () => {
+    const file = fileInput.files[0];
+    if (!file) return;
+    fileInput.value = '';
+    try {
+      const rows = backupRows(JSON.parse(await file.text()));
+      if (!dlg.open || !fileInput.isConnected) return;
+      if (WORKER && store.net.state !== 'online') return toast(t('waitSync'));
+      const missing = rows.filter(([col, doc]) => !S[col].some(x => x.id === doc.id));
+      const n = missing.length;
+      if (n && !confirm(t('restoreQ', { n }))) return;
+      for (const [col, doc] of missing) store.put(col, doc);
+      toast(t('restored', { n }));
+    } catch { toast(t('invalidFile')); }
+  };
+}

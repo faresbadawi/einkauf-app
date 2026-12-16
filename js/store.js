@@ -10,7 +10,7 @@ const load = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { 
  * @param onData  ({items:[…], recipes:[…], …}) bei jeder Änderung
  * @param onNet   ({state:'local'|'connecting'|'online'|'offline', peers, synced})
  */
-export function createStore(code, url, onData, onNet) {
+export function createStore(code, url, onData, onNet, onAdded = () => {}) {
   const kData = `ut2:${code}:data`, kOut = `ut2:${code}:out`;
   const cache = load(kData) || {};
   for (const c of COLS) cache[c] ||= {};
@@ -39,17 +39,22 @@ export function createStore(code, url, onData, onNet) {
       if (m.t === 'snap-begin') snap = Object.fromEntries(COLS.map(c => [c, {}]));
       else if (m.t === 'docs' && snap) { for (const [col, doc] of m.docs) if (snap[col]) snap[col][doc.id] = doc; }
       else if (m.t === 'snap-end' && snap) {
+        const fresh = net.synced ? Object.values(snap.items).filter(i=>!i.done && !cache.items[i.id] && !out.some(op=>op.col==='items' && (op.doc?.id||op.id)===i.id)) : [];
         ack(m.ack);
         for (const c of COLS) cache[c] = snap[c];
         snap = null;
         for (const op of out) { applyLocal(op); sock.send(JSON.stringify(op)); }   // Änderungen, die während des Abgleichs entstanden sind
         try { localStorage.setItem(`ut2:${code}:synced`, '1'); } catch {}
         Object.assign(net, { state: 'online', peers: m.peers || 1, synced: true });
-        emit(); onNet({ ...net });
+        emit(); onNet({ ...net }); if(fresh.length) onAdded(fresh);
       }
       else if (m.t === 'ack') ack(m.ack);
       else if (m.t === 'peers') setNet({ peers: m.n });
-      else if (m.t === 'put' && cache[m.col]) { cache[m.col][m.doc.id] = m.doc; emit(); }
+      else if (m.t === 'put' && cache[m.col]) {
+        const added = m.col==='items' && !cache.items[m.doc.id] && !m.doc.done;
+        cache[m.col][m.doc.id] = m.doc; emit();
+        if (added) onAdded([m.doc]);
+      }
       else if (m.t === 'del' && cache[m.col]) { delete cache[m.col][m.id]; emit(); }
     };
     sock.onclose = sock.onerror = () => { if (ws !== sock) return; ws = null; clearInterval(ping); if (!closed) { setNet({ state: 'offline', peers: 1 }); again(); } };
